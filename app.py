@@ -122,8 +122,14 @@ if AUTH_ENABLED:
         "/api/health",
         "/api/version",
         "/login",
+        "/app",
     }
-    AUTH_EXEMPT_PREFIXES = ["/static"]
+    # /api/acp/openai is the ACP→OpenAI chat shim; it is loopback-only (enforced
+    # in the route) so the app's own chat handler can call it without a cookie.
+    # /app is the new React/shadcn UI shell — static HTML/JS that does its own
+    # auth check client-side (the data APIs under /api/* stay gated).
+    # "/app/" (trailing slash) so it can't match an unrelated "/apple…" path.
+    AUTH_EXEMPT_PREFIXES = ["/static", "/api/acp/openai", "/app/"]
 
     def _is_auth_exempt(path: str) -> bool:
         return path in AUTH_EXEMPT_EXACT or any(path.startswith(p) for p in AUTH_EXEMPT_PREFIXES)
@@ -195,7 +201,7 @@ if AUTH_ENABLED:
             if not auth_manager.is_configured:
                 # No users yet — redirect to login for first-time setup
                 if not path.startswith("/api/"):
-                    return RedirectResponse(url="/login", status_code=302)
+                    return RedirectResponse(url="/app/login", status_code=302)
                 return JSONResponse(status_code=401, content={"error": "Setup required"})
 
             # --- Bearer token auth (API tokens for external integrations) ---
@@ -258,7 +264,9 @@ if AUTH_ENABLED:
             if not auth_manager.validate_token(token):
                 if path.startswith("/api/"):
                     return JSONResponse(status_code=401, content={"error": "Not authenticated"})
-                return RedirectResponse(url="/login", status_code=302)
+                # Land logged-out users on the gridcn login (the primary UI).
+                # The classic login stays reachable at /login for /classic.
+                return RedirectResponse(url="/app/login", status_code=302)
 
             # Attach current username to request state for downstream routes
             request.state.current_user = auth_manager.get_username_for_token(token)
@@ -291,6 +299,13 @@ class _RevalidatingStatic(StaticFiles):
 
 
 app.mount("/static", _RevalidatingStatic(directory="static"), name="static")
+
+# New shadcn/React UI (built by frontend/). Served under /app/* alongside the
+# classic UI during the migration. Assets are hashed → safe to cache.
+_REACTAPP_DIR = abs_join(BASE_DIR, "static/reactapp")
+if os.path.isdir(os.path.join(_REACTAPP_DIR, "assets")):
+    app.mount("/app/assets", StaticFiles(directory=os.path.join(_REACTAPP_DIR, "assets")),
+              name="reactapp_assets")
 
 # ========= GENERATED IMAGES =========
 @app.get("/api/generated-image/{filename}")
@@ -468,6 +483,10 @@ app.include_router(setup_preset_routes(preset_manager))
 from routes.diagnostics_routes import setup_diagnostics_routes
 app.include_router(setup_diagnostics_routes(rag_manager, rag_available, research_handler))
 
+# Doctor (aggregated config/dependency health + one-click fixes)
+from routes.doctor_routes import setup_doctor_routes
+app.include_router(setup_doctor_routes(memory_vector=memory_vector))
+
 # Cleanup
 from routes.cleanup_routes import setup_cleanup_routes
 app.include_router(setup_cleanup_routes(session_manager))
@@ -538,6 +557,28 @@ app.include_router(setup_cookbook_routes())
 from routes.hwfit_routes import setup_hwfit_routes
 app.include_router(setup_hwfit_routes())
 
+# Local model training & distillation (LoRA/QLoRA SFT + teacher→student distill)
+from routes.training_routes import setup_training_routes
+app.include_router(setup_training_routes())
+
+# Workspace extras — usage analytics, prompt library, audit log, notifications
+from routes.extras_routes import setup_extras_routes
+app.include_router(setup_extras_routes())
+
+# Local model serving — launch OpenAI-compatible servers + serve trained adapters
+from routes.serving_routes import setup_serving_routes
+app.include_router(setup_serving_routes())
+
+# Knowledge bases (local RAG with citations), local speech, voice, browser tool
+from routes.knowledge_routes import setup_knowledge_routes
+app.include_router(setup_knowledge_routes())
+from routes.speech_routes import setup_speech_routes
+app.include_router(setup_speech_routes())
+from routes.voice_routes import setup_voice_routes
+app.include_router(setup_voice_routes())
+from routes.browser_routes import setup_browser_routes
+app.include_router(setup_browser_routes())
+
 # Model A/B Comparison
 from routes.compare_routes import setup_compare_routes
 app.include_router(setup_compare_routes(session_manager))
@@ -562,7 +603,19 @@ from routes.mcp_routes import setup_mcp_routes
 mcp_manager = McpManager()
 set_mcp_manager(mcp_manager)
 app.include_router(setup_mcp_routes(mcp_manager))
+# Import MCP servers from Claude Code / Claude Desktop / Codex configs
+from routes.mcp_import_routes import setup_mcp_import_routes
+app.include_router(setup_mcp_import_routes(mcp_manager))
 logger.info("MCP routes initialized")
+
+# ACP (Agent Client Protocol) — drive external coding agents (pi, Claude Code,
+# Gemini, or the built-in demo) over JSON-RPC stdio, like an MCP client.
+from src.acp_manager import AcpManager
+from routes.acp_routes import setup_acp_routes
+acp_manager = AcpManager()
+app.state.acp_manager = acp_manager
+app.include_router(setup_acp_routes(acp_manager))
+logger.info("ACP routes initialized")
 
 # AI Interaction tools (debates, pipelines, self-managing AI, UI control)
 from src.ai_interaction import set_session_manager as set_ai_session_manager, set_memory_manager as set_ai_memory_manager, set_rag_manager as set_ai_rag_manager
@@ -600,14 +653,27 @@ app.include_router(setup_contacts_routes())
 
 def _serve_html_with_nonce(request: Request, file_path: str) -> HTMLResponse:
     """Read an HTML file and inject the CSP nonce into inline <script> tags."""
-    with open(file_path, "r") as f:
+    # Always decode as UTF-8. Without an explicit encoding Python uses the
+    # platform default (cp1252 on Windows), which can't decode emoji/box-art
+    # bytes in the HTML and 500s the whole SPA. The files are authored UTF-8.
+    with open(file_path, "r", encoding="utf-8") as f:
         html = f.read()
     nonce = getattr(request.state, "csp_nonce", "")
     html = html.replace("{{CSP_NONCE}}", nonce)
     return HTMLResponse(html)
 
 @app.get("/")
-async def serve_index(request: Request):
+async def serve_root():
+    """The gridcn (React/shadcn) UI is now the primary front door — redirect the
+    bare root to it. The classic vanilla-JS SPA lives on at /classic (and its
+    per-tool deep-links) as the legacy UI until every feature is migrated."""
+    return RedirectResponse(url="/app", status_code=302)
+
+# The classic vanilla-JS UI has been fully migrated to the gridcn (React) app.
+# Every former classic entry point now 302-redirects to its /app equivalent.
+# The old SPA is kept on disk and reachable only at the unlinked /legacy escape
+# hatch (in case a gridcn page regresses); nothing in the app links to it.
+def _serve_classic_index(request: Request):
     static_path = abs_join(BASE_DIR, "static/index.html")
     if os.path.exists(static_path):
         return _serve_html_with_nonce(request, static_path)
@@ -616,41 +682,119 @@ async def serve_index(request: Request):
         return _serve_html_with_nonce(request, root_path)
     raise HTTPException(404, "index.html not found")
 
+@app.get("/legacy")
+async def serve_legacy(request: Request):
+    """Unlinked escape hatch to the retired classic SPA."""
+    return _serve_classic_index(request)
+
+@app.get("/classic")
+async def serve_classic():
+    return RedirectResponse(url="/app", status_code=302)
+
 @app.get("/notes")
-async def serve_notes(request: Request):
-    return await serve_index(request)
+async def serve_notes():
+    return RedirectResponse(url="/app/notes", status_code=302)
 
 @app.get("/calendar")
-async def serve_calendar(request: Request):
-    return await serve_index(request)
+async def serve_calendar():
+    return RedirectResponse(url="/app/calendar", status_code=302)
 
-# Per-tool deep-link routes — all serve the same SPA, the JS auto-opens
-# the matching modal based on window.location.pathname. Each route also
-# gets a unique favicon + page title via inline script in index.html so
-# bookmarks render with tool-specific icons.
 @app.get("/cookbook")
-async def serve_cookbook(request: Request):
-    return await serve_index(request)
+async def serve_cookbook():
+    return RedirectResponse(url="/app/cookbook", status_code=302)
+
+@app.get("/training")
+async def serve_training():
+    return RedirectResponse(url="/app/training", status_code=302)
+
+@app.get("/acp")
+async def serve_acp():
+    return RedirectResponse(url="/app/acp", status_code=302)
+
+@app.get("/mcp-import")
+async def serve_mcp_import():
+    return RedirectResponse(url="/app/mcp-import", status_code=302)
+
+@app.get("/workspace")
+async def serve_workspace():
+    return RedirectResponse(url="/app/workspace", status_code=302)
+
+@app.get("/serving")
+async def serve_serving():
+    return RedirectResponse(url="/app/serving", status_code=302)
+
+@app.get("/knowledge")
+async def serve_knowledge():
+    return RedirectResponse(url="/app/knowledge", status_code=302)
+
+@app.get("/voice")
+async def serve_voice():
+    return RedirectResponse(url="/app/voice", status_code=302)
+
+@app.get("/browser")
+async def serve_browser():
+    return RedirectResponse(url="/app/browser", status_code=302)
+
+# New shadcn/React SPA shell. /app/assets is served by the mount above; every
+# other /app/* path returns the SPA index so client-side routing works.
+@app.get("/app")
+@app.get("/app/{spa_path:path}")
+async def serve_reactapp(request: Request, spa_path: str = ""):
+    index = abs_join(_REACTAPP_DIR, "index.html")
+    if not os.path.exists(index):
+        raise HTTPException(404, "React UI not built — run `npm run build` in frontend/")
+    # index.html references hash-named JS/CSS bundles, so it must NEVER be
+    # served from cache — a stale copy keeps pointing at a previous build's
+    # hashes and frontend rebuilds never appear. `no-store` is stronger than
+    # `no-cache`: the webview won't even keep a copy to (heuristically) reuse,
+    # which is what was pinning the old bundle in the Edge app-window cache.
+    # The hashed assets under /app/assets stay cacheable (their URL changes per
+    # build), so this costs only a sub-1KB re-fetch from localhost per load.
+    return FileResponse(index, headers={
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0",
+    })
 
 @app.get("/email")
-async def serve_email(request: Request):
-    return await serve_index(request)
+async def serve_email():
+    return RedirectResponse(url="/app/email", status_code=302)
 
 @app.get("/memory")
-async def serve_memory(request: Request):
-    return await serve_index(request)
+async def serve_memory():
+    return RedirectResponse(url="/app/memory", status_code=302)
 
 @app.get("/gallery")
-async def serve_gallery(request: Request):
-    return await serve_index(request)
+async def serve_gallery():
+    return RedirectResponse(url="/app/gallery", status_code=302)
 
 @app.get("/tasks")
-async def serve_tasks(request: Request):
-    return await serve_index(request)
+async def serve_tasks():
+    return RedirectResponse(url="/app/tasks", status_code=302)
 
 @app.get("/library")
-async def serve_library(request: Request):
-    return await serve_index(request)
+async def serve_library():
+    return RedirectResponse(url="/app/documents", status_code=302)
+
+@app.get("/contacts")
+async def serve_contacts():
+    return RedirectResponse(url="/app/contacts", status_code=302)
+
+@app.get("/documents")
+async def serve_documents():
+    return RedirectResponse(url="/app/documents", status_code=302)
+
+@app.get("/sessions")
+async def serve_sessions():
+    return RedirectResponse(url="/app/sessions", status_code=302)
+
+@app.get("/compare")
+async def serve_compare():
+    return RedirectResponse(url="/app/compare", status_code=302)
+
+@app.get("/skills")
+async def serve_skills():
+    return RedirectResponse(url="/app/skills", status_code=302)
 
 @app.get("/backgrounds")
 async def serve_backgrounds(request: Request):
@@ -715,6 +859,13 @@ async def startup_event():
             await register_builtin_servers(mcp_manager)
         except BaseException as e:
             logger.warning(f"Built-in MCP registration failed (non-critical): {type(e).__name__}: {e}")
+        # Optional: pull MCP servers from Claude Code / Codex BEFORE connecting,
+        # so any newly-imported rows get connected by connect_all_enabled below.
+        try:
+            from src import mcp_import
+            await mcp_import.auto_import_on_startup(mcp_manager)
+        except BaseException as e:
+            logger.warning(f"MCP auto-import failed (non-critical): {type(e).__name__}: {e}")
         try:
             await asyncio.wait_for(mcp_manager.connect_all_enabled(), timeout=20)
         except asyncio.TimeoutError:
@@ -928,6 +1079,14 @@ async def startup_event():
         except Exception as e:
             logger.debug(f"Ollama auto-detect: {e}")
     _startup_tasks.append(asyncio.create_task(_detect_ollama()))
+
+    # Notify (ntfy / in-app) when long-running training/ACP jobs finish.
+    try:
+        from src.notifier import watch_jobs
+        _startup_tasks.append(asyncio.create_task(watch_jobs()))
+    except Exception as _e:
+        logger.debug("notifier watch_jobs not started: %s", _e)
+
     logger.info("Application startup complete")
 
 @app.on_event("shutdown")
@@ -942,6 +1101,17 @@ async def shutdown_event():
     # Stop task scheduler (no-op if it never started under the gate)
     try:
         await task_scheduler.stop()
+    except Exception:
+        pass
+    # Terminate any live ACP agent subprocesses
+    try:
+        await acp_manager.shutdown()
+    except Exception:
+        pass
+    # Stop any local model servers we launched
+    try:
+        from src import serving_manager
+        serving_manager.shutdown_all()
     except Exception:
         pass
     # Close webhook manager

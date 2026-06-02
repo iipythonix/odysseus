@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Odysseus — Voice</title>
+<script nonce="{{CSP_NONCE}}">try{var t=JSON.parse(localStorage.getItem('odysseus-theme'));if(t&&t.colors){var c=t.colors,s=document.documentElement.style;s.setProperty('--bg',c.bg);s.setProperty('--fg',c.fg);s.setProperty('--panel',c.panel);s.setProperty('--border',c.border);if(c.red)s.setProperty('--red',c.red);}}catch(e){}</script>
+<style>
+:root{--bg:#282c34;--fg:#9cdef2;--panel:#111;--border:#355a66;--red:#e06c75;--green:#50fa7b;--muted:color-mix(in srgb,var(--fg) 55%,transparent);}
+*{box-sizing:border-box;}body{font-family:'Fira Code',ui-monospace,monospace;background:var(--bg);color:var(--fg);margin:0;}
+a{color:var(--red);text-decoration:none;}header{display:flex;align-items:center;gap:1rem;padding:14px 20px;border-bottom:1px solid var(--border);}
+header h1{font-size:1.15rem;margin:0;}.spacer{flex:1;}main{max-width:680px;margin:0 auto;padding:20px;text-align:center;}
+select{width:100%;padding:0.5rem;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;font-family:inherit;margin-bottom:18px;}
+#mic{width:120px;height:120px;border-radius:50%;border:none;background:var(--red);color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;}
+#mic.live{background:var(--green);color:#000;animation:pulse 1s infinite;}@keyframes pulse{50%{filter:brightness(1.3);}}
+.bubble{text-align:left;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:10px 0;}
+.you{color:var(--muted);}.muted{color:var(--muted);font-size:0.8rem;}
+</style></head>
+<body>
+<header><h1>🎙 Voice</h1><div class="spacer"></div><a href="/">← Back</a></header>
+<main>
+  <select id="ep"></select>
+  <div><button id="mic">Hold to talk</button></div>
+  <p class="muted" id="status">Pick a model, then press &amp; hold the mic (Chrome/Edge).</p>
+  <div id="log"></div>
+</main>
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $=(id)=>document.getElementById(id);
+  async function api(p,o={}){const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));let d=null;try{d=await r.json();}catch(e){}if(!r.ok)throw new Error((d&&d.detail)||('HTTP '+r.status));return d;}
+  api('/api/voice/endpoints').then(d=>{$('ep').innerHTML=(d.endpoints||[]).map(e=>`<option value="${e.id}">${e.name}</option>`).join('')||'<option value="">(no model endpoints)</option>';});
+  function add(cls,txt){const b=document.createElement('div');b.className='bubble '+cls;b.textContent=txt;$('log').prepend(b);}
+  function speak(t){try{const u=new SpeechSynthesisUtterance(t);speechSynthesis.speak(u);}catch(e){}}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$('status').textContent='This browser has no SpeechRecognition. Use Chrome or Edge (server STT is at /api/speech).';}
+  let rec=null;
+  function start(){ if(!SR)return; rec=new SR(); rec.lang='en-US'; rec.interimResults=false;
+    $('mic').classList.add('live'); $('status').textContent='Listening…';
+    rec.onresult=async(e)=>{const text=e.results[0][0].transcript; add('you','› '+text);
+      try{const r=await api('/api/voice/reply',{method:'POST',body:JSON.stringify({text,endpoint_id:$('ep').value||null})});add('',r.reply);speak(r.reply);}catch(err){add('','✖ '+err.message);}};
+    rec.onend=()=>{$('mic').classList.remove('live');$('status').textContent='Hold the mic to talk.';};
+    rec.onerror=(e)=>{$('status').textContent='Mic error: '+e.error;};
+    rec.start();
+  }
+  function stop(){ if(rec){try{rec.stop();}catch(e){}} }
+  $('mic').addEventListener('mousedown',start);$('mic').addEventListener('mouseup',stop);
+  $('mic').addEventListener('touchstart',(e)=>{e.preventDefault();start();});$('mic').addEventListener('touchend',(e)=>{e.preventDefault();stop();});
+})();
+</script>
+</body></html>

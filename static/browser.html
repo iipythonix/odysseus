@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Odysseus — Browser</title>
+<script nonce="{{CSP_NONCE}}">try{var t=JSON.parse(localStorage.getItem('odysseus-theme'));if(t&&t.colors){var c=t.colors,s=document.documentElement.style;s.setProperty('--bg',c.bg);s.setProperty('--fg',c.fg);s.setProperty('--panel',c.panel);s.setProperty('--border',c.border);if(c.red)s.setProperty('--red',c.red);}}catch(e){}</script>
+<style>
+:root{--bg:#282c34;--fg:#9cdef2;--panel:#111;--border:#355a66;--red:#e06c75;--muted:color-mix(in srgb,var(--fg) 55%,transparent);}
+*{box-sizing:border-box;}body{font-family:'Fira Code',ui-monospace,monospace;background:var(--bg);color:var(--fg);margin:0;}
+a{color:var(--red);text-decoration:none;}header{display:flex;align-items:center;gap:1rem;padding:14px 20px;border-bottom:1px solid var(--border);}
+header h1{font-size:1.15rem;margin:0;}.spacer{flex:1;}main{max-width:1100px;margin:0 auto;padding:20px;}
+input{flex:1;padding:0.5rem 0.65rem;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;font-family:inherit;}
+button{padding:0.5rem 0.9rem;border:none;border-radius:6px;background:var(--red);color:#fff;font-family:inherit;font-weight:600;cursor:pointer;}
+button.ghost{background:transparent;border:1px solid var(--border);color:var(--fg);font-weight:400;}
+.row{display:flex;gap:8px;margin-bottom:12px;align-items:center;}
+img{max-width:100%;border:1px solid var(--border);border-radius:8px;}
+.muted{color:var(--muted);font-size:0.8rem;}.banner{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;}
+</style></head>
+<body>
+<header><h1>🌐 Browser</h1><div class="spacer"></div><a href="/">← Back</a></header>
+<main>
+  <div id="banner" class="banner muted">checking…</div>
+  <div class="row"><input id="url" placeholder="example.com"><button id="go">Go</button><button class="ghost" id="text">Extract text</button><button class="ghost" id="close">Close</button></div>
+  <div class="muted" id="status"></div>
+  <div id="view"></div>
+</main>
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $=(id)=>document.getElementById(id);
+  async function api(p,o={}){const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));let d=null;try{d=await r.json();}catch(e){}if(!r.ok)throw new Error((d&&d.detail)||('HTTP '+r.status));return d;}
+  api('/api/browser/capabilities').then(c=>{$('banner').textContent=c.available?'Headless Chromium ready.':'Playwright not installed — run: pip install playwright && playwright install chromium';}).catch(e=>{$('banner').textContent=e.message;});
+  let timer=null;
+  async function shot(){try{const s=await api('/api/browser/screenshot');$('view').innerHTML='<img src="data:image/png;base64,'+s.image+'">';}catch(e){}}
+  $('go').addEventListener('click',async()=>{$('status').textContent='navigating…';try{const r=await api('/api/browser/navigate',{method:'POST',body:JSON.stringify({url:$('url').value})});$('status').textContent=r.title+' — '+r.url;await shot();if(timer)clearInterval(timer);timer=setInterval(shot,2500);}catch(e){$('status').textContent=e.message;}});
+  $('text').addEventListener('click',async()=>{try{const r=await api('/api/browser/text');$('view').innerHTML='<pre class="muted" style="white-space:pre-wrap;">'+r.text.replace(/</g,'&lt;')+'</pre>';}catch(e){$('status').textContent=e.message;}});
+  $('close').addEventListener('click',async()=>{if(timer)clearInterval(timer);await api('/api/browser/close',{method:'POST'});$('view').innerHTML='';$('status').textContent='closed';});
+})();
+</script>
+</body></html>

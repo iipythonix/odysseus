@@ -9,6 +9,31 @@
 # Alternatives: SearXNG, Brave, Tavily, Serper, Google PSE.
 duckduckgo-search
 
+# Local model training & distillation (Training panel at /training).
+# Fine-tuning (LoRA/QLoRA) and teacher→student distillation. Heavy + GPU-only
+# for practical use, so kept optional; the feature degrades to a clear "install
+# these" message and a dry-run mode when absent.
+#   torch: install the build matching your hardware FIRST, from
+#   https://pytorch.org/get-started/locally/ (CUDA vs CPU wheels differ).
+# torch
+transformers
+peft
+trl
+datasets        # also enables loading training datasets from the HuggingFace Hub
+accelerate
+# 4-bit / 8-bit QLoRA (CUDA). Windows wheels exist in recent releases.
+bitsandbytes
+
+# Browser tool with live view (/browser + agent browse). Headless Chromium.
+playwright   # then: playwright install chromium
+
+# Local, offline speech (/api/speech, voice mode fallback).
+faster-whisper   # local STT
+pyttsx3          # local TTS (uses the OS voice; SAPI5 on Windows)
+
+# Windows system-tray launcher (tray.py / run-tray.bat). Pillow already ships.
+pystray
+
 # PDF form-filling feature (fillable AcroForm detection, field extraction,
 # value/annotation/signature stamping, page rendering for the form overlay).
 # NOTE: PyMuPDF is AGPL-3.0. Installing it brings AGPL obligations for a

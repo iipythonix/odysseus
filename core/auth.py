@@ -357,6 +357,41 @@ class AuthManager:
         self._save_sessions()
         return token
 
+    def login_simple(self, username: str) -> Optional[str]:
+        """Passwordless login (PASSWORDLESS_AUTH mode). Find-or-create the user
+        and return a session token WITHOUT checking or requiring a password.
+
+        SECURITY: this bypasses password verification entirely — anyone who can
+        reach the server can authenticate as any name (including admin). Only
+        enable it on a trusted, localhost/LAN-only instance.
+        """
+        username = username.strip().lower()
+        if not username:
+            return None
+        if username not in self.users:
+            if "users" not in self._config:
+                self._config["users"] = {}
+            # New passwordless accounts are admins so a personal instance is
+            # fully usable. A random, unusable hash is stored so the normal
+            # password-login path can never authenticate this account.
+            self._config["users"][username] = {
+                "password_hash": _hash_password(secrets.token_hex(32)),
+                "created": time.time(),
+                "is_admin": True,
+                "passwordless": True,
+                "privileges": dict(ADMIN_PRIVILEGES),
+            }
+            self._save()
+            logger.info(f"Created passwordless user '{username}' (admin)")
+        token = secrets.token_hex(32)
+        with self._sessions_lock:
+            self._sessions[token] = {
+                "username": username,
+                "expiry": time.time() + TOKEN_TTL,
+            }
+        self._save_sessions()
+        return token
+
     def validate_token(self, token: Optional[str]) -> bool:
         if not token:
             return False

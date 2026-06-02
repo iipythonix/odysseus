@@ -17,11 +17,25 @@ class MemoryVectorStore:
 
     COLLECTION_NAME = "odysseus_memories"
 
-    def __init__(self, data_dir: str, embedding_model=None):
+    def __init__(self, data_dir: str, embedding_model=None, defer_init: bool = False):
         self._model = embedding_model
         self._collection = None
         self._healthy = False
+        self._error = None  # last init failure reason, surfaced by the Doctor
 
+        # When defer_init is set the caller is responsible for invoking warm()
+        # (typically from a background thread) so the slow embedding probe +
+        # ChromaDB import don't block server startup. Methods stay safe to call
+        # in the meantime: every one guards on self._healthy, which only flips
+        # True once warm() finishes.
+        if not defer_init:
+            self._initialize()
+
+    def warm(self):
+        """Run the (slow) embedding-probe + ChromaDB init. Idempotent and safe
+        to call once from a background thread; no-op if already healthy."""
+        if self._healthy:
+            return
         self._initialize()
 
     def _initialize(self):
@@ -42,15 +56,22 @@ class MemoryVectorStore:
             )
 
             self._healthy = True
+            self._error = None
             count = self._collection.count()
             logger.info(f"MemoryVectorStore ready (entries={count})")
 
         except Exception as e:
+            self._error = str(e)
             logger.error(f"MemoryVectorStore init failed: {e}")
 
     @property
     def healthy(self) -> bool:
         return self._healthy
+
+    @property
+    def error(self):
+        """Last initialization failure reason, or None if healthy/untried."""
+        return self._error
 
     def _embed(self, texts: List[str]) -> List[List[float]]:
         vecs = self._model.encode(texts, normalize_embeddings=True)

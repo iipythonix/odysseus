@@ -52,23 +52,40 @@ def initialize_managers(base_dir: str, rag_manager=None) -> Dict[str, Any]:
     api_key_manager = APIKeyManager(DATA_DIR)
     preset_manager = PresetManager(DATA_DIR)
 
-    # Initialize memory vector store (share embedding model with RAG if available)
+    # Initialize memory vector store (share embedding model with RAG if available).
+    # The embedding probe (HTTP Ollama / local FastEmbed load) + ChromaDB import
+    # cost several seconds and used to block server startup — the UI couldn't
+    # load until they finished. We now create the store deferred and warm it on
+    # a daemon thread, so uvicorn serves immediately and semantic memory becomes
+    # available a moment later. All callers guard on `memory_vector.healthy`, so
+    # memory search degrades cleanly (returns nothing) during the warm-up window.
     memory_vector = None
     try:
         from src.memory_vector import MemoryVectorStore
         embedding_model = getattr(rag_manager, '_model', None) if rag_manager else None
-        memory_vector = MemoryVectorStore(DATA_DIR, embedding_model=embedding_model)
-        if memory_vector.healthy:
-            # Rebuild index from existing memories if empty
-            if memory_vector.count() == 0:
-                existing = memory_manager.load()
-                if existing:
-                    memory_vector.rebuild(existing)
-                    logger.info(f"Rebuilt memory vector index from {len(existing)} existing entries")
-            logger.info("MemoryVectorStore initialized")
-        else:
-            logger.warning("MemoryVectorStore DEGRADED: ChromaDB vector memory unavailable")
-            memory_vector = None
+        memory_vector = MemoryVectorStore(DATA_DIR, embedding_model=embedding_model, defer_init=True)
+
+        def _warm_memory_vector(store, mem_mgr):
+            try:
+                store.warm()
+                if not store.healthy:
+                    logger.warning("MemoryVectorStore DEGRADED: ChromaDB vector memory unavailable")
+                    return
+                # Rebuild index from existing memories if empty
+                if store.count() == 0:
+                    existing = mem_mgr.load()
+                    if existing:
+                        store.rebuild(existing)
+                        logger.info(f"Rebuilt memory vector index from {len(existing)} existing entries")
+                logger.info("MemoryVectorStore initialized (background)")
+            except Exception as e:
+                logger.warning(f"MemoryVectorStore background init failed: {e}")
+
+        import threading
+        threading.Thread(
+            target=_warm_memory_vector, args=(memory_vector, memory_manager),
+            name="memvec-warm", daemon=True,
+        ).start()
     except Exception as e:
         logger.warning(f"MemoryVectorStore DEGRADED: {e}")
         memory_vector = None

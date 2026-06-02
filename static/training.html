@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Odysseus — Training</title>
+<script nonce="{{CSP_NONCE}}">
+// Adopt the user's saved theme palette so this page matches the main app.
+try {
+  var t = JSON.parse(localStorage.getItem('odysseus-theme'));
+  if (t && t.colors) {
+    var c = t.colors, s = document.documentElement.style;
+    s.setProperty('--bg', c.bg); s.setProperty('--fg', c.fg);
+    s.setProperty('--panel', c.panel); s.setProperty('--border', c.border);
+    if (c.red) s.setProperty('--red', c.red);
+    if (c.green) s.setProperty('--green', c.green);
+  }
+} catch (e) {}
+</script>
+<style>
+  :root {
+    --bg:#282c34; --fg:#9cdef2; --panel:#111; --border:#355a66;
+    --red:#e06c75; --green:#50fa7b; --muted: color-mix(in srgb, var(--fg) 55%, transparent);
+  }
+  * { box-sizing:border-box; }
+  body {
+    font-family:'Fira Code', ui-monospace, monospace;
+    background:var(--bg); color:var(--fg); margin:0; line-height:1.5;
+  }
+  a { color:var(--red); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  header {
+    display:flex; align-items:center; gap:1rem; padding:14px 20px;
+    border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--bg); z-index:5;
+  }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; }
+  header .spacer { flex:1; }
+  .pill { font-size:0.72rem; padding:3px 9px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+  .pill.ok { color:var(--green); border-color:color-mix(in srgb, var(--green) 50%, transparent); }
+  .pill.warn { color:#e8b339; border-color:#e8b33955; }
+  main { max-width:980px; margin:0 auto; padding:20px; }
+  .card {
+    background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    padding:18px 20px; margin-bottom:18px;
+  }
+  .card h2 { font-size:0.95rem; margin:0 0 12px; font-weight:600; letter-spacing:0.02em; }
+  .card .hint { color:var(--muted); font-size:0.8rem; margin:-6px 0 14px; }
+  label { display:block; font-size:0.78rem; color:var(--muted); margin:0 0 4px; }
+  input, select, textarea {
+    width:100%; padding:0.5rem 0.65rem; background:var(--bg); color:var(--fg);
+    border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:0.85rem;
+  }
+  textarea { resize:vertical; min-height:84px; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--red); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+  .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:12px; }
+  .field { margin-bottom:12px; }
+  button {
+    padding:0.55rem 1rem; border:none; border-radius:6px; background:var(--red); color:#fff;
+    font-family:inherit; font-weight:600; font-size:0.85rem; cursor:pointer;
+  }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); font-weight:400; }
+  button:hover { filter:brightness(1.08); }
+  button:disabled { opacity:0.5; cursor:not-allowed; }
+  .inline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .check { display:flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--muted); }
+  .check input { width:auto; }
+  details summary { cursor:pointer; color:var(--muted); font-size:0.8rem; margin:6px 0; }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; }
+  .tab { padding:6px 14px; border:1px solid var(--border); border-radius:999px; cursor:pointer; font-size:0.82rem; color:var(--muted); background:transparent; }
+  .tab.active { color:var(--fg); border-color:var(--red); background:color-mix(in srgb, var(--red) 12%, transparent); }
+  .jobrow { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent); font-size:0.82rem; }
+  .jobrow:last-child { border-bottom:none; }
+  .status { font-size:0.7rem; padding:2px 8px; border-radius:999px; border:1px solid var(--border); }
+  .status.running { color:#e8b339; border-color:#e8b33955; }
+  .status.done { color:var(--green); border-color:color-mix(in srgb, var(--green) 50%, transparent); }
+  .status.failed, .status.canceled { color:var(--red); border-color:color-mix(in srgb, var(--red) 50%, transparent); }
+  .jobrow .grow { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  pre.log {
+    background:#0a0a0a; color:#cfe; border:1px solid var(--border); border-radius:8px;
+    padding:12px; font-size:0.76rem; max-height:340px; overflow:auto; white-space:pre-wrap;
+    margin-top:10px; display:none;
+  }
+  .msg { font-size:0.8rem; margin-top:8px; min-height:1.1em; }
+  .msg.err { color:var(--red); }
+  .msg.ok { color:var(--green); }
+  .hide { display:none; }
+  .small { font-size:0.75rem; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚒ Training &amp; Distillation</h1>
+  <span class="pill" id="readiness">checking…</span>
+  <div class="spacer"></div>
+  <a href="/">← Back to app</a>
+</header>
+
+<main>
+  <!-- Readiness / install -->
+  <div class="card" id="capCard">
+    <h2>Environment</h2>
+    <div id="capBody" class="small">Loading capabilities…</div>
+    <div class="inline" style="margin-top:12px;">
+      <button class="ghost" id="installBtn">Install training libs</button>
+      <span class="small">torch must be installed manually (CUDA/CPU wheel) — see
+        <a href="https://pytorch.org/get-started/locally/" target="_blank" rel="noopener">pytorch.org</a></span>
+    </div>
+    <div class="msg" id="capMsg"></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="finetune">Fine-tune</button>
+    <button class="tab" data-tab="distill">Distill</button>
+    <button class="tab" data-tab="data">Datasets</button>
+    <button class="tab" data-tab="jobs">Jobs</button>
+  </div>
+
+  <!-- Fine-tune -->
+  <section class="card tabpane" data-pane="finetune">
+    <h2>Fine-tune (LoRA / QLoRA)</h2>
+    <p class="hint">Supervised fine-tune a base model on a chat dataset. Produces a LoRA adapter you can serve.</p>
+    <div class="field">
+      <label>Base model (HF id or local path)</label>
+      <input id="ft_base" placeholder="Qwen/Qwen2.5-0.5B-Instruct">
+    </div>
+    <div class="field">
+      <label>Dataset</label>
+      <select id="ft_dataset"></select>
+    </div>
+    <div class="row3">
+      <div><label>Epochs</label><input id="ft_epochs" type="number" step="0.5" value="3"></div>
+      <div><label>Learning rate</label><input id="ft_lr" type="number" step="0.00005" value="0.0002"></div>
+      <div><label>Quantization</label>
+        <select id="ft_quant"><option value="4bit">4-bit (QLoRA)</option><option value="8bit">8-bit</option><option value="none">none</option></select>
+      </div>
+    </div>
+    <details>
+      <summary>Advanced</summary>
+      <div class="row3">
+        <div><label>LoRA r</label><input id="ft_r" type="number" value="16"></div>
+        <div><label>LoRA alpha</label><input id="ft_alpha" type="number" value="32"></div>
+        <div><label>Max seq len</label><input id="ft_seq" type="number" value="1024"></div>
+      </div>
+      <div class="row3">
+        <div><label>Batch size</label><input id="ft_bs" type="number" value="1"></div>
+        <div><label>Grad accum</label><input id="ft_ga" type="number" value="8"></div>
+        <div><label class="check"><input id="ft_merge" type="checkbox"> merge adapter</label></div>
+      </div>
+    </details>
+    <div class="inline" style="margin-top:6px;">
+      <button id="ft_start">Start fine-tune</button>
+      <label class="check"><input id="ft_dry" type="checkbox"> dry run (no GPU/deps needed)</label>
+    </div>
+    <div class="msg" id="ft_msg"></div>
+  </section>
+
+  <!-- Distill -->
+  <section class="card tabpane hide" data-pane="distill">
+    <h2>Distill (teacher → student)</h2>
+    <p class="hint">A model you already serve answers a set of prompts; the smaller student is then fine-tuned on those answers.</p>
+    <div class="row">
+      <div><label>Student model (to train)</label><input id="ds_base" placeholder="Qwen/Qwen2.5-0.5B-Instruct"></div>
+      <div><label>Prompts dataset</label><select id="ds_prompts"></select></div>
+    </div>
+    <div class="row3">
+      <div><label>Teacher endpoint (OpenAI-compatible)</label><input id="ds_ep" placeholder="http://localhost:8002/v1"></div>
+      <div><label>Teacher model</label><input id="ds_model" placeholder="big-model"></div>
+      <div><label>Teacher API key (optional)</label><input id="ds_key" type="password" placeholder=""></div>
+    </div>
+    <div class="row3">
+      <div><label>Samples</label><input id="ds_n" type="number" value="200"></div>
+      <div><label>Temperature</label><input id="ds_temp" type="number" step="0.1" value="0.7"></div>
+      <div><label>Max tokens</label><input id="ds_max" type="number" value="512"></div>
+    </div>
+    <div class="field"><label>System prompt for teacher (optional)</label><input id="ds_sys" placeholder=""></div>
+    <div class="inline" style="margin-top:6px;">
+      <button id="ds_start">Start distillation</button>
+      <label class="check"><input id="ds_dry" type="checkbox"> dry run</label>
+    </div>
+    <div class="msg" id="ds_msg"></div>
+  </section>
+
+  <!-- Datasets -->
+  <section class="card tabpane hide" data-pane="data">
+    <h2>Datasets</h2>
+    <p class="hint">Training data lives under <code>data/training/datasets</code>. Build one from your own chats or paste JSONL.</p>
+    <div id="dsList" class="small">No datasets yet.</div>
+    <div style="margin-top:16px;"></div>
+    <h2>Build from my chats</h2>
+    <div class="inline">
+      <input id="cs_name" placeholder="dataset name" style="max-width:240px;">
+      <input id="cs_max" type="number" placeholder="max pairs (0 = all)" style="max-width:200px;">
+      <button id="cs_build">Build from chats</button>
+    </div>
+    <div class="msg" id="cs_msg"></div>
+    <div style="margin-top:16px;"></div>
+    <h2>Paste JSONL</h2>
+    <p class="small">One JSON object per line: <code>{"messages":[{"role":"user","content":"…"},{"role":"assistant","content":"…"}]}</code> or <code>{"prompt":"…","completion":"…"}</code>. For distillation prompts: <code>{"prompt":"…"}</code>.</p>
+    <input id="up_name" placeholder="dataset name" style="max-width:240px; margin-bottom:8px;">
+    <textarea id="up_body" placeholder='{"prompt":"Explain gradient descent","completion":"…"}'></textarea>
+    <div class="inline" style="margin-top:8px;"><button id="up_save">Save dataset</button></div>
+    <div class="msg" id="up_msg"></div>
+  </section>
+
+  <!-- Jobs -->
+  <section class="card tabpane hide" data-pane="jobs">
+    <h2>Jobs <button class="ghost" id="jobsRefresh" style="float:right; padding:3px 10px;">refresh</button></h2>
+    <div id="jobsList" class="small">No jobs yet.</div>
+    <pre class="log" id="logView"></pre>
+  </section>
+</main>
+
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $ = (id) => document.getElementById(id);
+  const j = (m,c='') => { m.className = 'msg ' + c; };
+  async function api(path, opts={}) {
+    const res = await fetch(path, Object.assign({credentials:'same-origin', headers:{'Content-Type':'application/json'}}, opts));
+    let data = null; try { data = await res.json(); } catch(e){}
+    if (!res.ok) throw new Error((data && data.detail) || ('HTTP ' + res.status));
+    return data;
+  }
+
+  // ----- tabs -----
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    const name = t.dataset.tab;
+    document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('hide', p.dataset.pane !== name));
+    if (name === 'jobs') loadJobs();
+    if (name === 'data') loadDatasets();
+  }));
+
+  // ----- capabilities -----
+  async function loadCaps() {
+    try {
+      const c = await api('/api/training/capabilities');
+      const pill = $('readiness');
+      if (c.ready) { pill.textContent = 'ready'; pill.className = 'pill ok'; }
+      else if (c.core_ready) { pill.textContent = 'torch missing'; pill.className = 'pill warn'; }
+      else { pill.textContent = 'deps missing'; pill.className = 'pill warn'; }
+      const hw = c.hardware || {};
+      const pkgs = Object.entries(c.packages).map(([k,v]) =>
+        `<span class="status ${v?'done':'failed'}">${k} ${v?'✓':'✗'}</span>`).join(' ');
+      const gpu = hw.has_gpu ? `${hw.gpu_name||'GPU'} · ${hw.gpu_vram_gb||'?'} GB VRAM × ${hw.gpu_count||1}`
+                             : 'No CUDA GPU detected — only tiny CPU runs / dry runs are practical';
+      $('capBody').innerHTML = `<div style="margin-bottom:8px;">${pkgs}</div><div>${gpu} · ${hw.total_ram_gb||'?'} GB RAM</div>`;
+    } catch (e) {
+      $('capBody').textContent = 'Could not load capabilities: ' + e.message;
+    }
+  }
+  $('installBtn').addEventListener('click', async () => {
+    j($('capMsg'));
+    try {
+      const r = await api('/api/training/install', {method:'POST', body: JSON.stringify({packages:['transformers','peft','trl','datasets','accelerate','bitsandbytes']})});
+      $('capMsg').textContent = 'Install job started (' + r.id + '). Watch it under Jobs.';
+      j($('capMsg'),'ok');
+    } catch(e) { $('capMsg').textContent = e.message; j($('capMsg'),'err'); }
+  });
+
+  // ----- datasets -----
+  async function loadDatasets() {
+    try {
+      const d = await api('/api/training/datasets');
+      const opts = (d.datasets||[]).map(x => `<option value="${x.name}">${x.name} (${x.rows} rows)</option>`).join('');
+      $('ft_dataset').innerHTML = opts || '<option value="">— none —</option>';
+      $('ds_prompts').innerHTML = opts || '<option value="">— none —</option>';
+      $('dsList').innerHTML = (d.datasets||[]).length
+        ? d.datasets.map(x => `<div class="jobrow"><span class="grow">${x.name}</span><span class="small">${x.rows} rows · ${(x.size/1024).toFixed(1)} KB</span></div>`).join('')
+        : 'No datasets yet.';
+    } catch(e) { $('dsList').textContent = e.message; }
+  }
+  $('cs_build').addEventListener('click', async () => {
+    j($('cs_msg'));
+    try {
+      const r = await api('/api/training/datasets/from-sessions', {method:'POST',
+        body: JSON.stringify({name: $('cs_name').value || 'from-chats', max_pairs: parseInt($('cs_max').value||'0',10)})});
+      $('cs_msg').textContent = `Built ${r.name} (${r.rows} pairs).`; j($('cs_msg'),'ok');
+      loadDatasets();
+    } catch(e) { $('cs_msg').textContent = e.message; j($('cs_msg'),'err'); }
+  });
+  $('up_save').addEventListener('click', async () => {
+    j($('up_msg'));
+    try {
+      const r = await api('/api/training/datasets/upload', {method:'POST',
+        body: JSON.stringify({name: $('up_name').value || 'uploaded', content: $('up_body').value})});
+      $('up_msg').textContent = `Saved ${r.name} (${r.rows} rows).`; j($('up_msg'),'ok');
+      $('up_body').value=''; loadDatasets();
+    } catch(e) { $('up_msg').textContent = e.message; j($('up_msg'),'err'); }
+  });
+
+  function hyper(prefix) {
+    return {
+      epochs: parseFloat($(prefix+'_epochs')?.value || '3'),
+      learning_rate: parseFloat($(prefix+'_lr')?.value || '0.0002'),
+      quantization: $(prefix+'_quant')?.value || '4bit',
+      lora_r: parseInt($(prefix+'_r')?.value || '16',10),
+      lora_alpha: parseInt($(prefix+'_alpha')?.value || '32',10),
+      max_seq_len: parseInt($(prefix+'_seq')?.value || '1024',10),
+      batch_size: parseInt($(prefix+'_bs')?.value || '1',10),
+      grad_accum: parseInt($(prefix+'_ga')?.value || '8',10),
+      merge_adapter: !!$(prefix+'_merge')?.checked,
+    };
+  }
+
+  // ----- fine-tune -----
+  $('ft_start').addEventListener('click', async () => {
+    j($('ft_msg'));
+    if (!$('ft_base').value.trim()) { $('ft_msg').textContent='Base model is required'; j($('ft_msg'),'err'); return; }
+    if (!$('ft_dataset').value) { $('ft_msg').textContent='Pick a dataset (build one under Datasets)'; j($('ft_msg'),'err'); return; }
+    try {
+      const r = await api('/api/training/finetune', {method:'POST', body: JSON.stringify({
+        base_model: $('ft_base').value.trim(), dataset: $('ft_dataset').value,
+        hyperparams: hyper('ft'), dry_run: $('ft_dry').checked })});
+      $('ft_msg').textContent = 'Started job ' + r.id + ' — see Jobs tab.'; j($('ft_msg'),'ok');
+      openJob(r.id);
+    } catch(e) { $('ft_msg').textContent = e.message; j($('ft_msg'),'err'); }
+  });
+
+  // ----- distill -----
+  $('ds_start').addEventListener('click', async () => {
+    j($('ds_msg'));
+    if (!$('ds_base').value.trim()) { $('ds_msg').textContent='Student model is required'; j($('ds_msg'),'err'); return; }
+    if (!$('ds_prompts').value) { $('ds_msg').textContent='Pick a prompts dataset'; j($('ds_msg'),'err'); return; }
+    if (!$('ds_ep').value.trim() || !$('ds_model').value.trim()) { $('ds_msg').textContent='Teacher endpoint + model required'; j($('ds_msg'),'err'); return; }
+    try {
+      const r = await api('/api/training/distill', {method:'POST', body: JSON.stringify({
+        base_model: $('ds_base').value.trim(), prompts: $('ds_prompts').value,
+        teacher: { teacher_endpoint: $('ds_ep').value.trim(), teacher_model: $('ds_model').value.trim(),
+          teacher_api_key: $('ds_key').value, num_samples: parseInt($('ds_n').value||'200',10),
+          temperature: parseFloat($('ds_temp').value||'0.7'), max_tokens: parseInt($('ds_max').value||'512',10),
+          system_prompt: $('ds_sys').value },
+        hyperparams: hyper('ft'), dry_run: $('ds_dry').checked })});
+      $('ds_msg').textContent = 'Started job ' + r.id + ' — see Jobs tab.'; j($('ds_msg'),'ok');
+      openJob(r.id);
+    } catch(e) { $('ds_msg').textContent = e.message; j($('ds_msg'),'err'); }
+  });
+
+  // ----- jobs -----
+  let evtSrc = null;
+  async function loadJobs() {
+    try {
+      const d = await api('/api/training/jobs');
+      const jobs = d.jobs || [];
+      $('jobsList').innerHTML = jobs.length ? jobs.map(jobRow).join('') : 'No jobs yet.';
+      jobs.forEach(jb => {
+        const open = document.querySelector(`[data-open="${jb.id}"]`);
+        if (open) open.addEventListener('click', () => openJob(jb.id));
+        const can = document.querySelector(`[data-cancel="${jb.id}"]`);
+        if (can) can.addEventListener('click', async () => { await api('/api/training/jobs/'+jb.id+'/cancel',{method:'POST'}); loadJobs(); });
+        const del = document.querySelector(`[data-del="${jb.id}"]`);
+        if (del) del.addEventListener('click', async () => { await api('/api/training/jobs/'+jb.id,{method:'DELETE'}); loadJobs(); });
+        const serve = document.querySelector(`[data-serve="${jb.id}"]`);
+        if (serve) serve.addEventListener('click', async (e) => {
+          e.preventDefault();
+          try { const r = await api('/api/serving/from-training/'+jb.id, {method:'POST'});
+            alert('Serving '+r.name+' at '+r.base_url+'. It will appear in the model picker once loaded. See /serving.');
+          } catch(err){ alert(err.message); }
+        });
+      });
+    } catch(e) { $('jobsList').textContent = e.message; }
+  }
+  function jobRow(jb) {
+    const running = jb.status === 'running';
+    const canServe = jb.status === 'done' && !jb.dry_run;
+    return `<div class="jobrow">
+      <span class="status ${jb.status}">${jb.status}</span>
+      <span class="grow">${jb.mode}${jb.dry_run?' · dry':''} · ${jb.label||jb.base_model||jb.id}</span>
+      <a href="#" data-open="${jb.id}">log</a>
+      ${canServe ? `<a href="#" data-serve="${jb.id}">serve</a>` : ''}
+      ${running ? `<a href="#" data-cancel="${jb.id}">cancel</a>` : `<a href="#" data-del="${jb.id}">delete</a>`}
+    </div>`;
+  }
+  function openJob(id) {
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab==='jobs'));
+    document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('hide', p.dataset.pane!=='jobs'));
+    const view = $('logView'); view.style.display='block'; view.textContent='';
+    if (evtSrc) { evtSrc.close(); evtSrc = null; }
+    evtSrc = new EventSource('/api/training/jobs/'+id+'/logs');
+    evtSrc.onmessage = (e) => {
+      try {
+        const d = JSON.parse(e.data);
+        if (d.line !== undefined) { view.textContent += d.line + '\n'; view.scrollTop = view.scrollHeight; }
+        if (d.done) { view.textContent += `\n— ${d.status} —\n`; evtSrc.close(); evtSrc=null; loadJobs(); }
+      } catch(err){}
+    };
+    evtSrc.onerror = () => { if (evtSrc){ evtSrc.close(); evtSrc=null; } };
+    loadJobs();
+  }
+  $('jobsRefresh').addEventListener('click', loadJobs);
+
+  // init
+  loadCaps();
+  loadDatasets();
+})();
+</script>
+</body>
+</html>

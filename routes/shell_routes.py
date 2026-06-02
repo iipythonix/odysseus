@@ -4,14 +4,29 @@ import asyncio
 import json
 import logging
 import os
-import pty
-import fcntl
 import shlex
 import shutil
 import uuid
 import tempfile
 from pathlib import Path
 from typing import Dict, Any
+
+# pty/fcntl are POSIX-only. On Windows they don't exist, so import them lazily
+# and fall back to the plain subprocess streaming path. Importing them at module
+# top would crash the whole app on Windows (this router is loaded at startup).
+try:
+    import pty
+    import fcntl
+    _PTY_AVAILABLE = True
+except ImportError:  # Windows
+    pty = None  # type: ignore
+    fcntl = None  # type: ignore
+    _PTY_AVAILABLE = False
+
+# tmux is a POSIX terminal multiplexer with no Windows equivalent. The
+# detached-session ("survives browser disconnect") path needs it; on Windows we
+# fall back to the normal streaming path instead of failing.
+_TMUX_AVAILABLE = shutil.which("tmux") is not None
 
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse
@@ -373,13 +388,16 @@ def setup_shell_routes() -> APIRouter:
             len(cmd),
         )
 
-        if use_tmux:
+        # tmux (detached, survives disconnect) and PTY (progress bars) are
+        # POSIX-only. On Windows neither is available, so transparently fall
+        # back to the plain streaming path below rather than erroring out.
+        if use_tmux and _TMUX_AVAILABLE:
             return StreamingResponse(
                 _generate_tmux(cmd, request),
                 media_type="text/event-stream",
             )
 
-        if use_pty:
+        if use_pty and _PTY_AVAILABLE:
             return StreamingResponse(
                 _generate_pty(cmd, timeout, request),
                 media_type="text/event-stream",

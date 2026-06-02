@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" class="dark" data-theme="tron">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Odysseus</title>
+    <!-- Apply the saved theme (preset or custom overrides) before first paint so
+         there's no flash of the default Tron palette while the app boots. Mirrors
+         applyGridcnTheme() in src/lib/theme.ts. -->
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement;
+          d.classList.add("dark");
+          var t = localStorage.getItem("gridcn-theme") || "tron";
+          if (t === "custom") {
+            var c = JSON.parse(localStorage.getItem("gridcn-custom") || "null");
+            d.dataset.theme = (c && c.base) || "tron";
+            if (c) {
+              var tk = c.tokens || {};
+              for (var k in tk) if (tk[k]) d.style.setProperty("--" + k, tk[k]);
+              if (c.radius) d.style.setProperty("--radius", c.radius);
+              if (c.font) d.style.setProperty("--app-font", c.font);
+            }
+          } else {
+            d.dataset.theme = t;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -62,6 +62,24 @@ def _save(jobs: Dict[str, Dict[str, Any]]) -> None:
 def _pid_alive(pid: Optional[int]) -> bool:
     if not pid:
         return False
+    if os.name == "nt":
+        # On Windows os.kill(pid, 0) does NOT probe liveness — any signal other
+        # than CTRL_C/CTRL_BREAK calls TerminateProcess, i.e. checking would
+        # KILL the process. Query the exit code via the Win32 API instead.
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
         return True

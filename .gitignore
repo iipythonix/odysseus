@@ -29,6 +29,9 @@ node_modules/
 services/node_modules/
 services/data/
 
+# Frontend build output (regenerate with `cd frontend && bun run build`)
+static/reactapp/
+
 # IDE / Editor
 .aider*
 .claude/

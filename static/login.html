@@ -341,13 +341,43 @@
       return;
     }
     signupAllowed = !!data.signup_enabled;
-    if (!data.configured) {
+    if (data.passwordless) {
+      setupPasswordless();
+    } else if (!data.configured) {
       setMode('setup');
     } else {
       setMode('login');
     }
   } catch (e) {
     setMode('login');
+  }
+
+  // Passwordless mode: ask for a username only. Hides the password / confirm /
+  // signup UI and switches the form to a single "Continue" action.
+  function setupPasswordless() {
+    mode = 'simple';
+    errEl.style.display = 'none';
+    const pwLabel = document.querySelector('label[for="password"]');
+    const pwInput = document.getElementById('password');
+    if (pwLabel) pwLabel.style.display = 'none';
+    if (pwInput) {
+      pwInput.required = false;
+      const wrap = pwInput.closest('.pw-wrapper');
+      if (wrap) wrap.style.display = 'none';
+    }
+    confirmGroup.style.display = 'none';
+    const confirmInput = document.getElementById('confirmPassword');
+    if (confirmInput) confirmInput.required = false;
+    toggleArea.style.display = 'none';
+    setupNote.textContent = 'Enter a username to continue';
+    setupNote.style.display = 'block';
+    submitBtn.textContent = 'Continue';
+    rememberToggle.style.display = '';
+    // If a username is remembered, focus the button so Enter logs straight in;
+    // otherwise focus the username field.
+    const u = document.getElementById('username');
+    if (u && u.value.trim()) submitBtn.focus();
+    else if (u) u.focus();
   }
 
   toggleLink.addEventListener('click', (e) => {
@@ -380,6 +410,32 @@
         if (!res.ok) throw new Error(data.detail || 'Invalid code');
         if (!data.ok) throw new Error('Login failed');
         form._totpMode = false;
+        finishLogin();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = 'block';
+        submitBtn.disabled = false;
+      }
+      return;
+    }
+
+    // Passwordless mode — username only, no password/2FA.
+    if (mode === 'simple') {
+      if (!username) {
+        document.getElementById('username').focus();
+        submitBtn.disabled = false;
+        return;
+      }
+      const remember = document.getElementById('remember').checked;
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ username, remember })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.detail || 'Login failed');
         finishLogin();
       } catch (err) {
         errEl.textContent = err.message;

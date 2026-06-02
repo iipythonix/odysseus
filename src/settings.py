@@ -106,6 +106,13 @@ DEFAULT_SETTINGS = {
         "Newsletters, marketing, automated digests, and FYI-only updates are "
         "NOT urgent."
     ),
+    # Auto-import MCP servers from Claude Code / Claude Desktop / Codex on
+    # launch. Idempotent (skips names already configured). See src/mcp_import.py.
+    "mcp_auto_import": False,
+    # HuggingFace Hub token for gated models/datasets + higher download limits.
+    # Stored Fernet-encrypted (the `_token` suffix also scrubs it from non-admin
+    # settings reads). Managed via /api/training/hf-token. See services/training/hf.py.
+    "hf_token": "",
     # Keyboard shortcuts (action: key combination)
     "keybinds": {
         "search": "ctrl+k",

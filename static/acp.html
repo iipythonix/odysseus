@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Odysseus — ACP Agents</title>
+<script nonce="{{CSP_NONCE}}">
+try {
+  var t = JSON.parse(localStorage.getItem('odysseus-theme'));
+  if (t && t.colors) {
+    var c = t.colors, s = document.documentElement.style;
+    s.setProperty('--bg', c.bg); s.setProperty('--fg', c.fg);
+    s.setProperty('--panel', c.panel); s.setProperty('--border', c.border);
+    if (c.red) s.setProperty('--red', c.red);
+    if (c.green) s.setProperty('--green', c.green);
+  }
+} catch (e) {}
+</script>
+<style>
+  :root { --bg:#282c34; --fg:#9cdef2; --panel:#111; --border:#355a66; --red:#e06c75; --green:#50fa7b; --muted:color-mix(in srgb, var(--fg) 55%, transparent); }
+  * { box-sizing:border-box; }
+  body { font-family:'Fira Code', ui-monospace, monospace; background:var(--bg); color:var(--fg); margin:0; line-height:1.5; }
+  a { color:var(--red); text-decoration:none; } a:hover { text-decoration:underline; }
+  header { display:flex; align-items:center; gap:1rem; padding:14px 20px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; }
+  .spacer { flex:1; }
+  main { max-width:1000px; margin:0 auto; padding:20px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin-bottom:18px; }
+  .card h2 { font-size:0.95rem; margin:0 0 12px; font-weight:600; }
+  .hint { color:var(--muted); font-size:0.8rem; margin:-6px 0 14px; }
+  label { display:block; font-size:0.78rem; color:var(--muted); margin:0 0 4px; }
+  input, select, textarea { width:100%; padding:0.5rem 0.65rem; background:var(--bg); color:var(--fg); border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:0.85rem; }
+  textarea { resize:vertical; min-height:64px; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--red); }
+  button { padding:0.5rem 0.9rem; border:none; border-radius:6px; background:var(--red); color:#fff; font-family:inherit; font-weight:600; font-size:0.82rem; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); font-weight:400; }
+  button:hover { filter:brightness(1.08); } button:disabled { opacity:0.5; cursor:not-allowed; }
+  .inline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+  .agent { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent); font-size:0.84rem; }
+  .agent:last-child { border-bottom:none; }
+  .agent .grow { flex:1; min-width:0; }
+  .agent .cmd { color:var(--muted); font-size:0.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .badge { font-size:0.66rem; padding:2px 7px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+  .badge.builtin { color:var(--green); border-color:color-mix(in srgb, var(--green) 50%, transparent); }
+  .msg { font-size:0.8rem; margin-top:8px; min-height:1.1em; } .msg.err { color:var(--red); } .msg.ok { color:var(--green); }
+  #transcript { background:#0a0a0a; border:1px solid var(--border); border-radius:8px; padding:12px; max-height:360px; overflow:auto; font-size:0.8rem; margin-top:12px; }
+  .t-thought { color:var(--muted); font-style:italic; }
+  .t-msg { color:#cfe; white-space:pre-wrap; }
+  .t-tool { color:#e8b339; }
+  .t-plan { color:#b69cf2; }
+  .t-stop { color:var(--green); margin-top:6px; }
+  .t-err { color:var(--red); }
+  .small { font-size:0.74rem; color:var(--muted); }
+  .hide { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚇ ACP Agents</h1>
+  <span class="small">Agent Client Protocol</span>
+  <div class="spacer"></div>
+  <a href="/">← Back to app</a>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Agents</h2>
+    <p class="hint">Odysseus drives external ACP coding agents over JSON-RPC stdio. Presets need the agent installed (e.g. <code>pi</code>); the built-in demo agent needs nothing.</p>
+    <div id="agentList" class="small">Loading…</div>
+    <details style="margin-top:14px;">
+      <summary class="small" style="cursor:pointer;">+ Add custom agent</summary>
+      <div class="row" style="margin-top:10px;">
+        <div><label>Name</label><input id="a_name" placeholder="My agent"></div>
+        <div><label>Permission mode</label><select id="a_perm"><option value="allow">allow tool calls</option><option value="reject">reject tool calls</option></select></div>
+      </div>
+      <div class="field" style="margin-bottom:10px;"><label>Command (argv, shell-style)</label><input id="a_cmd" placeholder="pi --mode rpc"></div>
+      <button id="a_save">Save agent</button>
+      <div class="msg" id="a_msg"></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Console</h2>
+    <div class="row">
+      <div><label>Agent</label><select id="c_agent"></select></div>
+      <div><label>Session</label>
+        <div class="inline">
+          <button id="c_start">Start session</button>
+          <button class="ghost" id="c_end" disabled>End</button>
+          <span class="small" id="c_sess"></span>
+        </div>
+      </div>
+    </div>
+    <label>Message</label>
+    <textarea id="c_msg" placeholder="Ask the agent to do something…"></textarea>
+    <div class="inline" style="margin-top:10px;">
+      <button id="c_send" disabled>Send</button>
+      <button class="ghost" id="c_cancel" disabled>Cancel turn</button>
+    </div>
+    <div class="msg" id="c_status"></div>
+    <div id="transcript" class="hide"></div>
+  </div>
+</main>
+
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  const setMsg=(el,t,c='')=>{ el.textContent=t; el.className='msg '+c; };
+  async function api(path, opts={}) {
+    const res = await fetch(path, Object.assign({credentials:'same-origin', headers:{'Content-Type':'application/json'}}, opts));
+    let d=null; try{ d=await res.json(); }catch(e){}
+    if(!res.ok) throw new Error((d&&d.detail)||('HTTP '+res.status));
+    return d;
+  }
+  let token=null, sending=false;
+
+  async function loadAgents(){
+    try{
+      const d = await api('/api/acp/agents');
+      const agents = d.agents||[];
+      $('agentList').innerHTML = agents.map(a=>{
+        const cmd = Array.isArray(a.command)? a.command.join(' '): (a.command||'');
+        return `<div class="agent">
+          <span class="grow"><b>${a.name}</b> ${a.builtin?'<span class="badge builtin">preset</span>':'<span class="badge">custom</span>'}
+            <div class="cmd">${cmd}</div></span>
+          <a href="#" data-probe="${a.id}">probe</a>
+          <a href="#" data-reg="${a.id}">use in chat</a>
+          ${a.builtin?'':`<a href="#" data-del="${a.id}">delete</a>`}
+        </div>`;
+      }).join('');
+      $('c_agent').innerHTML = agents.map(a=>`<option value="${a.id}">${a.name}</option>`).join('');
+      agents.forEach(a=>{
+        const pb=document.querySelector(`[data-probe="${a.id}"]`);
+        if(pb) pb.addEventListener('click', (e)=>{ e.preventDefault(); probe(a.id, pb); });
+        const rg=document.querySelector(`[data-reg="${a.id}"]`);
+        if(rg) rg.addEventListener('click', async (e)=>{ e.preventDefault(); try{ const r=await api('/api/acp/agents/'+a.id+'/register-endpoint',{method:'POST'}); alert('Registered as a chat model endpoint ('+r.model+'). Pick it in the chat model selector.'); }catch(err){ alert(err.message); } });
+        const dl=document.querySelector(`[data-del="${a.id}"]`);
+        if(dl) dl.addEventListener('click', async (e)=>{ e.preventDefault(); await api('/api/acp/agents/'+a.id,{method:'DELETE'}); loadAgents(); });
+      });
+    }catch(e){ $('agentList').textContent=e.message; }
+  }
+  async function probe(id, el){
+    const prev=el.textContent; el.textContent='…';
+    try{
+      const r = await api('/api/acp/agents/'+id+'/probe',{method:'POST'});
+      if(r.ok){ const i=r.agent_info||{}; alert(`${id} OK\n${i.title||i.name||'agent'} v${i.version||'?'}\nprotocol v${r.protocol_version}`); }
+      else alert(`${id} failed:\n${r.error}`);
+    }catch(e){ alert(e.message); } finally{ el.textContent=prev; }
+  }
+  $('a_save').addEventListener('click', async ()=>{
+    setMsg($('a_msg'),'');
+    try{
+      await api('/api/acp/agents',{method:'POST', body: JSON.stringify({
+        name:$('a_name').value||'Custom', command:$('a_cmd').value, permission_mode:$('a_perm').value })});
+      setMsg($('a_msg'),'Saved.','ok'); $('a_name').value=''; $('a_cmd').value=''; loadAgents();
+    }catch(e){ setMsg($('a_msg'),e.message,'err'); }
+  });
+
+  $('c_start').addEventListener('click', async ()=>{
+    setMsg($('c_status'),'starting agent…');
+    try{
+      const r = await api('/api/acp/sessions',{method:'POST', body: JSON.stringify({agent_id:$('c_agent').value})});
+      token=r.token;
+      $('c_sess').textContent='session '+token.slice(0,6)+' · '+(r.agent_info&&r.agent_info.name||'');
+      $('c_send').disabled=false; $('c_end').disabled=false; $('c_start').disabled=true;
+      setMsg($('c_status'),'session ready','ok');
+      $('transcript').classList.remove('hide'); $('transcript').innerHTML='';
+    }catch(e){ setMsg($('c_status'),e.message,'err'); }
+  });
+  $('c_end').addEventListener('click', async ()=>{
+    if(token) await api('/api/acp/sessions/'+token,{method:'DELETE'});
+    token=null; $('c_send').disabled=true; $('c_end').disabled=true; $('c_start').disabled=false;
+    $('c_sess').textContent=''; setMsg($('c_status'),'session ended');
+  });
+  $('c_cancel').addEventListener('click', async ()=>{ if(token) await api('/api/acp/sessions/'+token+'/cancel',{method:'POST'}); });
+
+  function add(cls, text){ const d=document.createElement('div'); d.className=cls; d.textContent=text; $('transcript').appendChild(d); $('transcript').scrollTop=$('transcript').scrollHeight; return d; }
+
+  $('c_send').addEventListener('click', async ()=>{
+    if(!token || sending) return;
+    const text=$('c_msg').value.trim(); if(!text) return;
+    sending=true; $('c_send').disabled=true; $('c_cancel').disabled=false;
+    add('small', '› '+text);
+    let msgEl=null;
+    try{
+      const resp = await fetch('/api/acp/sessions/'+token+'/prompt', {
+        method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({message:text}) });
+      const reader = resp.body.getReader(); const dec=new TextDecoder(); let buf='';
+      while(true){
+        const {value,done}=await reader.read(); if(done) break;
+        buf += dec.decode(value,{stream:true});
+        let idx;
+        while((idx=buf.indexOf('\n\n'))>=0){
+          const chunk=buf.slice(0,idx); buf=buf.slice(idx+2);
+          const line=chunk.split('\n').find(l=>l.startsWith('data: '));
+          if(!line) continue;
+          const ev=JSON.parse(line.slice(6));
+          if(ev.update){
+            const u=ev.update, t=u.sessionUpdate;
+            if(t==='plan'){ add('t-plan','📋 plan: '+(u.entries||[]).map(e=>e.content).join(' · ')); }
+            else if(t==='agent_thought_chunk'){ add('t-thought','💭 '+(u.content&&u.content.text||'')); }
+            else if(t==='agent_message_chunk'){ if(!msgEl){ msgEl=add('t-msg',''); } msgEl.textContent += (u.content&&u.content.text||''); $('transcript').scrollTop=$('transcript').scrollHeight; }
+            else if(t==='tool_call'){ add('t-tool','🔧 '+(u.title||u.toolCallId)+' ['+(u.status||'')+']'); }
+            else if(t==='tool_call_update'){ add('t-tool','   → '+(u.status||'')); }
+          } else if(ev.done){ add('t-stop','■ '+((ev.result&&ev.result.stopReason)||'done')); }
+          else if(ev.error){ add('t-err','✖ '+ev.error); }
+        }
+      }
+    }catch(e){ add('t-err','✖ '+e.message); }
+    finally{ sending=false; $('c_send').disabled=!token; $('c_cancel').disabled=true; $('c_msg').value=''; }
+  });
+
+  loadAgents();
+})();
+</script>
+</body>
+</html>

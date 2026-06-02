@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Odysseus — Knowledge</title>
+<script nonce="{{CSP_NONCE}}">try{var t=JSON.parse(localStorage.getItem('odysseus-theme'));if(t&&t.colors){var c=t.colors,s=document.documentElement.style;s.setProperty('--bg',c.bg);s.setProperty('--fg',c.fg);s.setProperty('--panel',c.panel);s.setProperty('--border',c.border);if(c.red)s.setProperty('--red',c.red);if(c.green)s.setProperty('--green',c.green);}}catch(e){}</script>
+<style>
+:root{--bg:#282c34;--fg:#9cdef2;--panel:#111;--border:#355a66;--red:#e06c75;--green:#50fa7b;--muted:color-mix(in srgb,var(--fg) 55%,transparent);}
+*{box-sizing:border-box;}body{font-family:'Fira Code',ui-monospace,monospace;background:var(--bg);color:var(--fg);margin:0;line-height:1.5;}
+a{color:var(--red);text-decoration:none;}header{display:flex;align-items:center;gap:1rem;padding:14px 20px;border-bottom:1px solid var(--border);}
+header h1{font-size:1.15rem;margin:0;}.spacer{flex:1;}main{max-width:880px;margin:0 auto;padding:20px;}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:18px;}
+.card h2{font-size:0.92rem;margin:0 0 12px;}.hint{color:var(--muted);font-size:0.8rem;margin:-6px 0 12px;}
+input,textarea,select{width:100%;padding:0.5rem 0.65rem;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:0.85rem;}
+textarea{resize:vertical;min-height:80px;}input:focus,textarea:focus,select:focus{outline:none;border-color:var(--red);}
+button{padding:0.5rem 0.9rem;border:none;border-radius:6px;background:var(--red);color:#fff;font-family:inherit;font-weight:600;font-size:0.82rem;cursor:pointer;}
+button.ghost{background:transparent;border:1px solid var(--border);color:var(--fg);font-weight:400;}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.kb{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent);}.kb .grow{flex:1;}
+.res{border-left:2px solid var(--red);padding:6px 10px;margin:8px 0;background:var(--bg);border-radius:0 6px 6px 0;}
+.muted{color:var(--muted);font-size:0.74rem;}.msg{font-size:0.8rem;margin-top:8px;}.msg.ok{color:var(--green);}.msg.err{color:var(--red);}
+</style></head>
+<body>
+<header><h1>📚 Knowledge bases</h1><div class="spacer"></div><a href="/">← Back</a></header>
+<main>
+  <div class="card"><h2>Your knowledge bases</h2>
+    <div class="row" style="margin-bottom:10px;"><input id="kbName" placeholder="New KB name" style="max-width:260px;"><button id="kbCreate">Create</button></div>
+    <div id="kbList" class="muted">…</div>
+  </div>
+  <div class="card" id="kbWork" style="display:none;">
+    <h2>KB: <span id="kbTitle"></span></h2>
+    <p class="hint">Add text (chunked + embedded locally) then ask questions. Answers cite their source.</p>
+    <input id="src" placeholder="Source label (e.g. notes.md)" style="margin-bottom:8px;max-width:300px;">
+    <textarea id="text" placeholder="Paste text to index…"></textarea>
+    <div class="row" style="margin-top:8px;"><button id="add">Add to KB</button><span class="muted" id="addMsg"></span></div>
+    <hr style="border-color:var(--border);margin:16px 0;">
+    <div class="row"><input id="q" placeholder="Ask the knowledge base…"><button id="ask">Ask</button></div>
+    <div id="answers"></div>
+  </div>
+</main>
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $=(id)=>document.getElementById(id);
+  async function api(p,o={}){const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));let d=null;try{d=await r.json();}catch(e){}if(!r.ok)throw new Error((d&&d.detail)||('HTTP '+r.status));return d;}
+  let cur=null;
+  async function loadKBs(){const d=await api('/api/kb');
+    $('kbList').innerHTML=(d.kbs||[]).length?d.kbs.map(k=>`<div class="kb"><span class="grow"><b>${k.name}</b> <span class="muted">${k.chunk_count||0} chunks · ${(k.docs||[]).length} docs</span></span><a href="#" data-open="${k.id}" data-name="${k.name}">open</a><a href="#" data-del="${k.id}">delete</a></div>`).join(''):'No knowledge bases yet.';
+    (d.kbs||[]).forEach(k=>{const o=document.querySelector(`[data-open="${k.id}"]`);if(o)o.addEventListener('click',(e)=>{e.preventDefault();cur=k.id;$('kbWork').style.display='block';$('kbTitle').textContent=k.name;$('answers').innerHTML='';});
+      const x=document.querySelector(`[data-del="${k.id}"]`);if(x)x.addEventListener('click',async(e)=>{e.preventDefault();await api('/api/kb/'+k.id,{method:'DELETE'});if(cur===k.id){cur=null;$('kbWork').style.display='none';}loadKBs();});});}
+  $('kbCreate').addEventListener('click',async()=>{await api('/api/kb',{method:'POST',body:JSON.stringify({name:$('kbName').value||'Untitled'})});$('kbName').value='';loadKBs();});
+  $('add').addEventListener('click',async()=>{if(!cur)return;$('addMsg').textContent='embedding…';try{const r=await api('/api/kb/'+cur+'/add-text',{method:'POST',body:JSON.stringify({source:$('src').value||'text',text:$('text').value})});$('addMsg').textContent='added '+r.added+' chunks';$('text').value='';loadKBs();}catch(e){$('addMsg').textContent=e.message;}});
+  $('ask').addEventListener('click',async()=>{if(!cur||!$('q').value.trim())return;$('answers').innerHTML='<span class="muted">searching…</span>';try{const r=await api('/api/kb/'+cur+'/query',{method:'POST',body:JSON.stringify({q:$('q').value,k:5})});
+    $('answers').innerHTML=(r.results||[]).length?r.results.map(x=>`<div class="res"><div class="muted">${x.source} · score ${x.score}</div>${x.text}</div>`).join(''):'<span class="muted">No matches.</span>';}catch(e){$('answers').textContent=e.message;}});
+  loadKBs();
+})();
+</script>
+</body></html>

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Odysseus — Import MCP Servers</title>
+<script nonce="{{CSP_NONCE}}">
+try {
+  var t = JSON.parse(localStorage.getItem('odysseus-theme'));
+  if (t && t.colors) {
+    var c = t.colors, s = document.documentElement.style;
+    s.setProperty('--bg', c.bg); s.setProperty('--fg', c.fg);
+    s.setProperty('--panel', c.panel); s.setProperty('--border', c.border);
+    if (c.red) s.setProperty('--red', c.red); if (c.green) s.setProperty('--green', c.green);
+  }
+} catch (e) {}
+</script>
+<style>
+  :root { --bg:#282c34; --fg:#9cdef2; --panel:#111; --border:#355a66; --red:#e06c75; --green:#50fa7b; --muted:color-mix(in srgb, var(--fg) 55%, transparent); }
+  * { box-sizing:border-box; }
+  body { font-family:'Fira Code', ui-monospace, monospace; background:var(--bg); color:var(--fg); margin:0; line-height:1.5; }
+  a { color:var(--red); text-decoration:none; } a:hover { text-decoration:underline; }
+  header { display:flex; align-items:center; gap:1rem; padding:14px 20px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; } .spacer { flex:1; }
+  main { max-width:860px; margin:0 auto; padding:20px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin-bottom:18px; }
+  .card h2 { font-size:0.95rem; margin:0 0 12px; font-weight:600; }
+  .hint { color:var(--muted); font-size:0.8rem; margin:-6px 0 14px; }
+  button { padding:0.5rem 0.95rem; border:none; border-radius:6px; background:var(--red); color:#fff; font-family:inherit; font-weight:600; font-size:0.82rem; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); font-weight:400; }
+  button:hover { filter:brightness(1.08); } button:disabled { opacity:0.5; cursor:not-allowed; }
+  .src { display:flex; align-items:center; gap:8px; font-size:0.8rem; padding:4px 0; }
+  .dot { width:8px; height:8px; border-radius:50%; background:color-mix(in srgb, var(--fg) 30%, transparent); }
+  .dot.on { background:var(--green); }
+  .srv { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent); font-size:0.82rem; }
+  .srv:last-child { border-bottom:none; }
+  .srv .grow { flex:1; min-width:0; }
+  .srv .cmd { color:var(--muted); font-size:0.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .badge { font-size:0.64rem; padding:2px 7px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+  .badge.exists { color:#e8b339; border-color:#e8b33955; }
+  .inline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .check { display:flex; align-items:center; gap:7px; font-size:0.82rem; color:var(--muted); }
+  .check input { width:auto; }
+  .msg { font-size:0.8rem; margin-top:10px; min-height:1.1em; } .msg.err { color:var(--red); } .msg.ok { color:var(--green); }
+  .small { font-size:0.74rem; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>⇄ Import MCP servers</h1>
+  <span class="small">from Claude &amp; Codex</span>
+  <div class="spacer"></div>
+  <a href="/">← Back to app</a>
+</header>
+<main>
+  <div class="card">
+    <h2>On launch</h2>
+    <p class="hint">Automatically pull MCP servers from Claude Code / Claude Desktop / Codex every time Odysseus starts. Idempotent — already-configured servers are skipped.</p>
+    <label class="check"><input type="checkbox" id="autoToggle"> Auto-import on launch</label>
+    <div class="msg" id="autoMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Sources</h2>
+    <div id="sources" class="small">Scanning…</div>
+  </div>
+
+  <div class="card">
+    <h2>Discovered servers <button class="ghost" id="rescan" style="float:right;padding:3px 10px;">rescan</button></h2>
+    <p class="hint">Tick the ones to import. Servers already in Odysseus are marked.</p>
+    <div id="serverList" class="small">…</div>
+    <div class="inline" style="margin-top:14px;">
+      <button id="importBtn">Import selected</button>
+      <label class="check"><input type="checkbox" id="overwrite"> overwrite existing</label>
+      <a href="#" id="selectAll" class="small">select all</a>
+    </div>
+    <div class="msg" id="importMsg"></div>
+  </div>
+</main>
+
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $=(id)=>document.getElementById(id);
+  const setMsg=(el,t,c='')=>{ el.textContent=t; el.className='msg '+c; };
+  async function api(path, opts={}) {
+    const res = await fetch(path, Object.assign({credentials:'same-origin', headers:{'Content-Type':'application/json'}}, opts));
+    let d=null; try{ d=await res.json(); }catch(e){}
+    if(!res.ok) throw new Error((d&&d.detail)||('HTTP '+res.status));
+    return d;
+  }
+
+  // auto-import toggle (backed by the mcp_auto_import setting)
+  async function loadToggle(){
+    try{
+      const s = await api('/api/auth/settings');
+      $('autoToggle').checked = !!s.mcp_auto_import;
+    }catch(e){ setMsg($('autoMsg'), e.message, 'err'); }
+  }
+  $('autoToggle').addEventListener('change', async ()=>{
+    setMsg($('autoMsg'),'');
+    try{
+      await api('/api/auth/settings', {method:'POST', body: JSON.stringify({mcp_auto_import: $('autoToggle').checked})});
+      setMsg($('autoMsg'), $('autoToggle').checked ? 'On — will import on next launch.' : 'Off.', 'ok');
+    }catch(e){ setMsg($('autoMsg'), e.message, 'err'); $('autoToggle').checked=!$('autoToggle').checked; }
+  });
+
+  let discovered=[];
+  async function scan(){
+    setMsg($('importMsg'),'');
+    try{
+      const d = await api('/api/mcp/import/discover');
+      $('sources').innerHTML = d.sources.map(s=>`<div class="src"><span class="dot ${s.exists?'on':''}"></span><b>${s.label}</b> <span class="small">${s.exists?'found':'not found'} · ${s.path}</span></div>`).join('');
+      discovered = d.servers||[];
+      if(!discovered.length){ $('serverList').innerHTML='<span class="small">No MCP servers found in Claude or Codex configs.</span>'; return; }
+      $('serverList').innerHTML = discovered.map((s,i)=>{
+        const cmd = s.transport==='stdio' ? `${s.command||''} ${(s.args||[]).join(' ')}` : (s.url||'');
+        const src = [s.source].concat(s.also_in||[]).join(', ');
+        return `<div class="srv">
+          <input type="checkbox" data-i="${i}" ${s.exists?'':'checked'}>
+          <span class="grow"><b>${s.name}</b> <span class="badge">${s.transport}</span> ${s.exists?'<span class="badge exists">already added</span>':''}
+            <div class="cmd">${cmd} · <i>${src}</i></div></span>
+        </div>`;
+      }).join('');
+    }catch(e){ $('sources').textContent=e.message; }
+  }
+  $('rescan').addEventListener('click', scan);
+  $('selectAll').addEventListener('click', (e)=>{ e.preventDefault(); document.querySelectorAll('#serverList input[type=checkbox]').forEach(c=>c.checked=true); });
+
+  $('importBtn').addEventListener('click', async ()=>{
+    setMsg($('importMsg'),'importing…');
+    const names = Array.from(document.querySelectorAll('#serverList input[type=checkbox]:checked')).map(c=>discovered[+c.dataset.i].name);
+    if(!names.length){ setMsg($('importMsg'),'Nothing selected.','err'); return; }
+    try{
+      const r = await api('/api/mcp/import', {method:'POST', body: JSON.stringify({names, overwrite: $('overwrite').checked})});
+      const parts=[];
+      if(r.added.length) parts.push(`added ${r.added.length}`);
+      if(r.updated.length) parts.push(`updated ${r.updated.length}`);
+      if(r.skipped.length) parts.push(`skipped ${r.skipped.length}`);
+      if(r.connected.length) parts.push(`connected ${r.connected.length}`);
+      if(r.errors.length) parts.push(`${r.errors.length} errors`);
+      setMsg($('importMsg'), 'Done: '+parts.join(', ')+'.', r.errors.length?'':'ok');
+      scan();
+    }catch(e){ setMsg($('importMsg'), e.message, 'err'); }
+  });
+
+  loadToggle(); scan();
+})();
+</script>
+</body>
+</html>

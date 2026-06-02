@@ -11,6 +11,15 @@ A self-hosted AI workspace -- meant to be the self-hosted version of the UI expe
   - **Chat** -- chat with any local model or API; adding them is super simple.<br>　<sub>vLLM · llama.cpp · Ollama · OpenRouter · OpenAI</sub>
   - **Agent** -- hand it tools and let it run the whole task itself.<br>　<sub>built on [opencode](https://github.com/anomalyco/opencode) · MCP · web · files · shell · skills · memory</sub>
   - **Cookbook** -- Scans your hardware, recommends models, click to download and serve.. easy!<br>　<sub>built on [llmfit](https://github.com/AlexsJones/llmfit) · VRAM-aware · GGUF / FP8 / AWQ · fit scoring · vLLM / llama.cpp serving</sub>
+  - **Training** -- fine-tune (LoRA/QLoRA) and distill models locally as background jobs.<br>　<sub>teacher→student distillation · chat-history datasets · dry-run · `/training`</sub>
+  - **ACP agents** -- drive external coding agents over the Agent Client Protocol, like an MCP client.<br>　<sub>[ACP](https://agentclientprotocol.com) · pi · Claude Code · Gemini · use-in-chat · Odysseus-as-ACP-server · `/acp`</sub>
+  - **Model serving** -- launch local OpenAI-compatible servers and register them as endpoints; one-click serve a trained adapter.<br>　<sub>echo/transformers/llama.cpp/vLLM · cross-platform · `/serving`</sub>
+  - **Knowledge bases** -- local RAG with citations over your own text/files.<br>　<sub>fastembed · numpy cosine · offline · `/knowledge`</sub>
+  - **Voice & speech** -- hands-free voice chat + offline local STT/TTS.<br>　<sub>Web Speech · faster-whisper · pyttsx3 · `/voice`</sub>
+  - **Browser tool** -- drive a headless Chromium with a live screenshot view.<br>　<sub>Playwright · navigate / screenshot / extract · `/browser`</sub>
+  - **Workspace** -- usage & cost dashboard, prompt library, audit log, notifications.<br>　<sub>token analytics · ntfy · `/workspace`</sub>
+  - **MCP import** -- pull MCP servers from Claude Code/Desktop, Codex, Cursor, Windsurf, VS Code.<br>　<sub>auto-on-launch · `/mcp-import`</sub>
+  - **Desktop tray** -- Windows system-tray launcher (start/stop server, open UI).<br>　<sub>pystray · `run-tray.bat`</sub>
   - **Deep Research** -- multi-step runs that gather, read, and synthesize sources into a nice visual report.<br>　<sub>adapted from [Tongyi DeepResearch](https://github.com/Alibaba-NLP/DeepResearch)</sub>
   - **Compare** -- a fun tool to compare models side by side. Test completely blind, no bias!<br>　<sub>multi-model · blind test · synthesis</sub>
   - **Documents** -- YOU write the text, AI is there to assist, not the opposite.<br>　<sub>multi-tab editor · markdown · HTML · CSV · syntax highlighting · AI edits · suggestions</sub>
@@ -109,6 +118,7 @@ uvicorn app:app --host 0.0.0.0 --port 7000
 ```
 
 ### Option 3: Manual install — Windows (PowerShell)
+**Requirements:** Python 3.11+.
 ```powershell
 git clone <your-odysseus-repo-url>
 cd odysseus
@@ -116,11 +126,67 @@ python -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python setup.py
-uvicorn app:app --host 0.0.0.0 --port 7000
+.\run.ps1                      # starts the server on http://127.0.0.1:7000
+```
+
+`run.ps1` (or double-clickable `run.bat`) is the supported way to run Odysseus
+on Windows. It enables **Python UTF-8 mode** before launching uvicorn, which the
+app relies on — without it Windows defaults to the legacy cp1252 code page and
+the bundled HTML/JSON (which contain emoji and box-drawing characters) fail to
+decode, returning HTTP 500s. To expose it on your LAN instead of localhost,
+pass `-BindHost 0.0.0.0` (see **Security Notes**); change the port with `-Port`.
+
+If you prefer to run uvicorn yourself, set UTF-8 mode first in the same shell:
+```powershell
+$env:PYTHONUTF8 = "1"
+uvicorn app:app --host 127.0.0.1 --port 7000
 ```
 
 Open `http://localhost:7000`, log in with the generated admin password,
 and configure everything else inside **Settings**.
+
+> **Windows notes.** Core features (chat, agent, documents, memory, research,
+> compare, email, calendar, notes/tasks) run natively. A few power-tools are
+> Linux-oriented and degrade gracefully: the **Cookbook** serves/downloads
+> models on remote GPU servers over SSH (install Windows OpenSSH for the client
+> `ssh`/`scp`/`ssh-keygen`), and local model serving plus the agent's detached
+> shell jobs use POSIX tooling (`tmux`, `bash`) — install Git Bash if you want
+> the agent's local shell actions to run, otherwise they report a clear error
+> instead of crashing.
+
+## New UI (shadcn/React) — in migration
+A new React + Vite + Tailwind + [shadcn/ui](https://ui.shadcn.com) frontend lives in
+`frontend/` and is being migrated page-by-page. It is served by FastAPI under
+**`/app`** and coexists with the classic UI (so nothing breaks mid-migration).
+Migrated so far: **Login**, **Workspace** (usage / prompts / notifications / audit).
+
+```bash
+cd frontend
+npm install
+npm run build      # outputs to ../static/reactapp (served at /app)
+```
+Then open `http://localhost:7000/app`. For live frontend dev: `npm run dev`
+(proxies `/api` to the Python server on `:7000`).
+
+### Package with Bun (desktop app + web bundle)
+[Bun](https://bun.sh) packages the new UI two ways:
+
+```bash
+# Web bundle (deployable static UI that talks to the Python API)
+cd frontend && bun install
+bun run build        # -> ../static/reactapp  (served by FastAPI at /app)
+bun run build:web    # -> frontend/dist        (portable, base-/ static bundle)
+
+# Desktop app — a standalone .exe that starts the backend and opens an app window
+cd ../desktop && bun install
+bun run build        # -> desktop/dist/Odysseus.exe  (embeds the Bun runtime)
+```
+Run the desktop app via `desktop\dist\Odysseus.exe` or `run-desktop.bat`. It
+spawns the Python server (from `venv`), waits until it's ready, then opens a
+chromeless Edge/Chrome `--app` window (falls back to the default browser, or an
+embedded WebView2 window with `--webview` if you `bun add webview-bun`). On
+non-Windows, build with `bun run build:linux` / `build:mac`. Python 3.11+ and
+the project `venv` must be present — Bun packages the UI/launcher, not Python.
 
 ## Security Notes
 Odysseus is a self-hosted workspace with powerful local tools: shell access, file uploads, model downloads, web research, email/calendar integrations, and API tokens. Treat it like an admin console.

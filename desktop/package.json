@@ -1,0 +1,13 @@
+{
+  "name": "odysseus-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "bun run odysseus-desktop.ts",
+    "check": "bun run odysseus-desktop.ts --check --port 7755",
+    "build": "bun build --compile --target=bun-windows-x64 ./odysseus-desktop.ts --outfile dist/Odysseus.exe",
+    "build:linux": "bun build --compile --target=bun-linux-x64 ./odysseus-desktop.ts --outfile dist/odysseus",
+    "build:mac": "bun build --compile --target=bun-darwin-arm64 ./odysseus-desktop.ts --outfile dist/Odysseus"
+  }
+}

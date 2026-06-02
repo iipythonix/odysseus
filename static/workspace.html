@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Odysseus — Workspace</title>
+<script nonce="{{CSP_NONCE}}">
+try { var t=JSON.parse(localStorage.getItem('odysseus-theme'));
+  if(t&&t.colors){var c=t.colors,s=document.documentElement.style;
+    s.setProperty('--bg',c.bg);s.setProperty('--fg',c.fg);s.setProperty('--panel',c.panel);s.setProperty('--border',c.border);
+    if(c.red)s.setProperty('--red',c.red);if(c.green)s.setProperty('--green',c.green);}}catch(e){}
+</script>
+<style>
+  :root{--bg:#282c34;--fg:#9cdef2;--panel:#111;--border:#355a66;--red:#e06c75;--green:#50fa7b;--muted:color-mix(in srgb,var(--fg) 55%,transparent);}
+  *{box-sizing:border-box;} body{font-family:'Fira Code',ui-monospace,monospace;background:var(--bg);color:var(--fg);margin:0;line-height:1.5;}
+  a{color:var(--red);text-decoration:none;} a:hover{text-decoration:underline;}
+  header{display:flex;align-items:center;gap:1rem;padding:14px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5;}
+  header h1{font-size:1.15rem;margin:0;font-weight:600;} .spacer{flex:1;}
+  main{max-width:1000px;margin:0 auto;padding:20px;}
+  .tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;}
+  .tab{padding:6px 14px;border:1px solid var(--border);border-radius:999px;cursor:pointer;font-size:0.82rem;color:var(--muted);background:transparent;}
+  .tab.active{color:var(--fg);border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent);}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:18px;}
+  .card h2{font-size:0.92rem;margin:0 0 12px;font-weight:600;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;}
+  .stat{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;}
+  .stat .n{font-size:1.4rem;font-weight:600;} .stat .l{font-size:0.72rem;color:var(--muted);}
+  table{width:100%;border-collapse:collapse;font-size:0.8rem;} th,td{text-align:left;padding:6px 8px;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent);}
+  th{color:var(--muted);font-weight:400;}
+  input,textarea,select{width:100%;padding:0.5rem 0.65rem;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:0.85rem;}
+  textarea{resize:vertical;min-height:90px;} input:focus,textarea:focus{outline:none;border-color:var(--red);}
+  button{padding:0.5rem 0.9rem;border:none;border-radius:6px;background:var(--red);color:#fff;font-family:inherit;font-weight:600;font-size:0.82rem;cursor:pointer;}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--fg);font-weight:400;}
+  button:hover{filter:brightness(1.08);}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  .pl-item{border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent);padding:8px 0;}
+  .muted{color:var(--muted);font-size:0.75rem;} .hide{display:none;}
+  .msg{font-size:0.8rem;margin-top:8px;} .msg.ok{color:var(--green);} .msg.err{color:var(--red);}
+</style>
+</head>
+<body>
+<header>
+  <h1>▦ Workspace</h1>
+  <div class="spacer"></div>
+  <a href="/">← Back to app</a>
+</header>
+<main>
+  <div class="tabs">
+    <button class="tab active" data-tab="usage">Usage</button>
+    <button class="tab" data-tab="prompts">Prompts</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
+    <button class="tab" data-tab="audit">Audit</button>
+  </div>
+
+  <section class="pane" data-pane="usage">
+    <div class="card"><h2>Totals</h2><div class="grid" id="u_totals">…</div></div>
+    <div class="card"><h2>By model</h2><div id="u_model">…</div></div>
+    <div class="card"><h2>Agent tokens / day (30d)</h2><div id="u_day">…</div></div>
+  </section>
+
+  <section class="pane hide" data-pane="prompts">
+    <div class="card">
+      <h2>New / edit prompt</h2>
+      <input id="p_title" placeholder="Title" style="margin-bottom:8px;">
+      <textarea id="p_body" placeholder="Prompt body. Use {{variables}} for fill-ins."></textarea>
+      <div class="row" style="margin-top:8px;"><button id="p_save">Save</button><input type="hidden" id="p_id"><span class="muted" id="p_vars"></span></div>
+      <div class="msg" id="p_msg"></div>
+    </div>
+    <div class="card"><h2>Library</h2><div id="p_list">…</div></div>
+  </section>
+
+  <section class="pane hide" data-pane="notifications">
+    <div class="card">
+      <div class="row"><h2 style="margin:0;flex:1;">Notifications</h2><button class="ghost" id="n_read">Mark all read</button><button class="ghost" id="n_test">Send test</button></div>
+      <div id="n_list" style="margin-top:12px;">…</div>
+    </div>
+  </section>
+
+  <section class="pane hide" data-pane="audit">
+    <div class="card">
+      <div class="row"><h2 style="margin:0;flex:1;">Audit log</h2><select id="a_filter" style="max-width:220px;"></select></div>
+      <div id="a_list" style="margin-top:12px;">…</div>
+    </div>
+  </section>
+</main>
+
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $=(id)=>document.getElementById(id);
+  async function api(p,o={}){const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));let d=null;try{d=await r.json();}catch(e){}if(!r.ok)throw new Error((d&&d.detail)||('HTTP '+r.status));return d;}
+  const fmt=(n)=>(n||0).toLocaleString();
+  document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active')); t.classList.add('active');
+    const n=t.dataset.tab; document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('hide',p.dataset.pane!==n));
+    if(n==='usage')loadUsage(); if(n==='prompts')loadPrompts(); if(n==='notifications')loadNotifs(); if(n==='audit')loadAudit();
+  }));
+
+  async function loadUsage(){
+    try{const u=await api('/api/usage');const t=u.totals;
+      $('u_totals').innerHTML=[['Input tokens',fmt(t.input)],['Output tokens',fmt(t.output)],['Sessions',fmt(t.sessions)],['Messages',fmt(t.messages)],['Est. cost',u.pricing_configured?('$'+t.cost):'—']].map(([l,n])=>`<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+      $('u_model').innerHTML='<table><tr><th>Model</th><th>In</th><th>Out</th><th>Sessions</th></tr>'+(u.by_model||[]).map(r=>`<tr><td>${r.key}</td><td>${fmt(r.input)}</td><td>${fmt(r.output)}</td><td>${r.sessions}</td></tr>`).join('')+'</table>';
+      const days=u.by_day||[];const max=Math.max(1,...days.map(d=>d.tokens));
+      $('u_day').innerHTML=days.length?days.map(d=>`<div class="row" style="gap:8px;"><span class="muted" style="width:90px;">${d.day}</span><div style="height:10px;background:var(--red);border-radius:3px;width:${Math.round(d.tokens/max*100)}%;"></div><span class="muted">${fmt(d.tokens)}</span></div>`).join(''):'<span class="muted">No task-token history yet.</span>';
+    }catch(e){$('u_totals').textContent=e.message;}
+  }
+
+  async function loadPrompts(){
+    try{const d=await api('/api/prompts');
+      $('p_list').innerHTML=(d.prompts||[]).length?d.prompts.map(p=>`<div class="pl-item"><div class="row"><b style="flex:1;">${p.title}</b><a href="#" data-edit="${p.id}">edit</a><a href="#" data-del="${p.id}">delete</a></div><div class="muted">${(p.variables||[]).map(v=>'{{'+v+'}}').join(' ')}</div></div>`).join(''):'<span class="muted">No prompts yet.</span>';
+      d.prompts.forEach(p=>{
+        const e=document.querySelector(`[data-edit="${p.id}"]`); if(e)e.addEventListener('click',(ev)=>{ev.preventDefault();$('p_id').value=p.id;$('p_title').value=p.title;$('p_body').value=p.body;});
+        const x=document.querySelector(`[data-del="${p.id}"]`); if(x)x.addEventListener('click',async(ev)=>{ev.preventDefault();await api('/api/prompts/'+p.id,{method:'DELETE'});loadPrompts();});
+      });
+    }catch(e){$('p_list').textContent=e.message;}
+  }
+  $('p_save').addEventListener('click',async()=>{
+    try{await api('/api/prompts',{method:'POST',body:JSON.stringify({id:$('p_id').value||null,title:$('p_title').value||'Untitled',body:$('p_body').value})});
+      $('p_msg').textContent='Saved.';$('p_msg').className='msg ok';$('p_id').value='';$('p_title').value='';$('p_body').value='';loadPrompts();
+    }catch(e){$('p_msg').textContent=e.message;$('p_msg').className='msg err';}
+  });
+
+  async function loadNotifs(){
+    try{const d=await api('/api/notifications?unread_only=false');
+      $('n_list').innerHTML=(d.notifications||[]).length?d.notifications.map(n=>`<div class="pl-item"><b>${n.title}</b> ${n.read?'':'<span class="muted">•new</span>'}<div class="muted">${n.message}</div></div>`).join(''):'<span class="muted">No notifications.</span>';
+    }catch(e){$('n_list').textContent=e.message;}
+  }
+  $('n_read').addEventListener('click',async()=>{await api('/api/notifications/read',{method:'POST'});loadNotifs();});
+  $('n_test').addEventListener('click',async()=>{try{await api('/api/notifications/test',{method:'POST',body:JSON.stringify({})});loadNotifs();}catch(e){alert(e.message);}});
+
+  async function loadAudit(){
+    try{const act=$('a_filter').value||null;const d=await api('/api/audit'+(act?('?action='+encodeURIComponent(act)):''));
+      if(!$('a_filter').dataset.filled){$('a_filter').innerHTML='<option value="">all actions</option>'+(d.actions||[]).map(a=>`<option>${a}</option>`).join('');$('a_filter').dataset.filled='1';$('a_filter').addEventListener('change',loadAudit);}
+      $('a_list').innerHTML='<table><tr><th>Time</th><th>Action</th><th>User</th><th>Detail</th></tr>'+(d.entries||[]).map(e=>`<tr><td class="muted">${new Date(e.ts*1000).toLocaleString()}</td><td>${e.action}</td><td>${e.user||'—'}</td><td>${(e.detail||'').slice(0,120)}</td></tr>`).join('')+'</table>';
+    }catch(e){$('a_list').textContent=e.message;}
+  }
+
+  loadUsage();
+})();
+</script>
+</body>
+</html>

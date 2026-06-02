@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 class LoginRequest(BaseModel):
     username: str
-    password: str
+    password: Optional[str] = None  # optional in PASSWORDLESS_AUTH mode
     remember: bool = True
     totp_code: Optional[str] = None
 
@@ -62,6 +62,11 @@ class DeleteUserRequest(BaseModel):
 
 
 SESSION_COOKIE = "odysseus_session"
+
+# Passwordless mode: the login screen asks only for a username (no password,
+# no 2FA) and find-or-creates that account. Off by default — enable per-instance
+# with PASSWORDLESS_AUTH=true in .env. Intended for trusted localhost/LAN use.
+PASSWORDLESS_AUTH = os.getenv("PASSWORDLESS_AUTH", "false").lower() == "true"
 
 
 def setup_auth_routes(auth_manager: AuthManager) -> APIRouter:
@@ -107,12 +112,44 @@ def setup_auth_routes(auth_manager: AuthManager) -> APIRouter:
             raise HTTPException(409, "Username already taken")
         return {"ok": True, "message": "Account created"}
 
+    def _set_session_cookie(response: Response, token: str, remember: bool):
+        cookie_kwargs = dict(
+            key=SESSION_COOKIE,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            secure=os.getenv("SECURE_COOKIES", "false").lower() == "true",
+            path="/",
+        )
+        if remember:
+            cookie_kwargs["max_age"] = 60 * 60 * 24 * 7  # 7 days
+        response.set_cookie(**cookie_kwargs)
+
     @router.post("/login")
     async def login(body: LoginRequest, request: Request, response: Response):
         if not _login_limiter.check(request.client.host):
             raise HTTPException(429, "Too many requests — try again later")
-        # Verify password first
         username = body.username.strip().lower()
+
+        # Passwordless mode: skip password + 2FA entirely. Find-or-create the
+        # account and issue a session straight away.
+        if PASSWORDLESS_AUTH:
+            if not username:
+                raise HTTPException(400, "Username is required")
+            token = auth_manager.login_simple(username)
+            if not token:
+                raise HTTPException(400, "Username is required")
+            _set_session_cookie(response, token, body.remember)
+            try:
+                from src import audit
+                audit.log_event("login", user=username, detail="passwordless")
+            except Exception:
+                pass
+            return {"ok": True, "username": username}
+
+        # Verify password first
+        if not body.password:
+            raise HTTPException(401, "Invalid credentials")
         if not auth_manager.verify_password(username, body.password):
             raise HTTPException(401, "Invalid credentials")
         # Check 2FA if enabled
@@ -126,17 +163,7 @@ def setup_auth_routes(auth_manager: AuthManager) -> APIRouter:
         token = auth_manager.create_session(username, body.password)
         if not token:
             raise HTTPException(401, "Invalid credentials")
-        cookie_kwargs = dict(
-            key=SESSION_COOKIE,
-            value=token,
-            httponly=True,
-            samesite="lax",
-            secure=os.getenv("SECURE_COOKIES", "false").lower() == "true",
-            path="/",
-        )
-        if body.remember:
-            cookie_kwargs["max_age"] = 60 * 60 * 24 * 7  # 7 days
-        response.set_cookie(**cookie_kwargs)
+        _set_session_cookie(response, token, body.remember)
         return {"ok": True, "username": username}
 
     @router.post("/logout")
@@ -152,6 +179,7 @@ def setup_auth_routes(auth_manager: AuthManager) -> APIRouter:
         token = request.cookies.get(SESSION_COOKIE)
         result = auth_manager.status(token)
         result["signup_enabled"] = auth_manager.signup_enabled
+        result["passwordless"] = PASSWORDLESS_AUTH
         # Include the caller's effective privileges so the frontend can
         # hide / dim UI controls the user isn't allowed to use. Admins get
         # ADMIN_PRIVILEGES (everything on), regular users get their stored

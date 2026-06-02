@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Odysseus — Model Serving</title>
+<script nonce="{{CSP_NONCE}}">
+try{var t=JSON.parse(localStorage.getItem('odysseus-theme'));if(t&&t.colors){var c=t.colors,s=document.documentElement.style;s.setProperty('--bg',c.bg);s.setProperty('--fg',c.fg);s.setProperty('--panel',c.panel);s.setProperty('--border',c.border);if(c.red)s.setProperty('--red',c.red);if(c.green)s.setProperty('--green',c.green);}}catch(e){}
+</script>
+<style>
+  :root{--bg:#282c34;--fg:#9cdef2;--panel:#111;--border:#355a66;--red:#e06c75;--green:#50fa7b;--muted:color-mix(in srgb,var(--fg) 55%,transparent);}
+  *{box-sizing:border-box;}body{font-family:'Fira Code',ui-monospace,monospace;background:var(--bg);color:var(--fg);margin:0;line-height:1.5;}
+  a{color:var(--red);text-decoration:none;}a:hover{text-decoration:underline;}
+  header{display:flex;align-items:center;gap:1rem;padding:14px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5;}
+  header h1{font-size:1.15rem;margin:0;font-weight:600;}.spacer{flex:1;}
+  main{max-width:920px;margin:0 auto;padding:20px;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:18px;}
+  .card h2{font-size:0.92rem;margin:0 0 12px;font-weight:600;}.hint{color:var(--muted);font-size:0.8rem;margin:-6px 0 12px;}
+  label{display:block;font-size:0.78rem;color:var(--muted);margin:0 0 4px;}
+  input,select{width:100%;padding:0.5rem 0.65rem;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:0.85rem;}
+  input:focus,select:focus{outline:none;border-color:var(--red);}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;}
+  button{padding:0.5rem 0.95rem;border:none;border-radius:6px;background:var(--red);color:#fff;font-family:inherit;font-weight:600;font-size:0.82rem;cursor:pointer;}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--fg);font-weight:400;}
+  button:hover{filter:brightness(1.08);}
+  .srv{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 50%,transparent);font-size:0.82rem;}
+  .srv:last-child{border-bottom:none;}.srv .grow{flex:1;min-width:0;}
+  .status{font-size:0.68rem;padding:2px 8px;border-radius:999px;border:1px solid var(--border);}
+  .status.running{color:var(--green);border-color:color-mix(in srgb,var(--green) 50%,transparent);}
+  .status.stopped{color:var(--red);}
+  .muted{color:var(--muted);font-size:0.74rem;}.msg{font-size:0.8rem;margin-top:8px;}.msg.ok{color:var(--green);}.msg.err{color:var(--red);}
+</style>
+</head>
+<body>
+<header><h1>◈ Model Serving</h1><div class="spacer"></div><a href="/training">Training →</a><a href="/">← Back</a></header>
+<main>
+  <div class="card">
+    <h2>Launch a server</h2>
+    <p class="hint">Starts a local OpenAI-compatible server and registers it as a model endpoint (it appears in the chat model picker). The <b>Echo</b> preset needs nothing installed.</p>
+    <div class="row">
+      <div><label>Type</label><select id="kind"></select></div>
+      <div><label>Display name</label><input id="name" placeholder="my-model"></div>
+    </div>
+    <div class="row">
+      <div><label>Model (HF id or path)</label><input id="model" placeholder="Qwen/Qwen2.5-0.5B-Instruct"></div>
+      <div><label>Adapter dir (optional, LoRA)</label><input id="adapter" placeholder=""></div>
+    </div>
+    <div id="cmdRow" style="display:none;margin-bottom:12px;"><label>Command ({model}, {port})</label><input id="command"></div>
+    <button id="launch">Launch</button>
+    <div class="msg" id="msg"></div>
+  </div>
+  <div class="card">
+    <h2>Running servers <button class="ghost" id="refresh" style="float:right;padding:3px 10px;">refresh</button></h2>
+    <div id="list" class="muted">…</div>
+  </div>
+</main>
+<script nonce="{{CSP_NONCE}}">
+(function(){
+  const $=(id)=>document.getElementById(id);
+  async function api(p,o={}){const r=await fetch(p,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));let d=null;try{d=await r.json();}catch(e){}if(!r.ok)throw new Error((d&&d.detail)||('HTTP '+r.status));return d;}
+  let presets=[];
+  async function load(){
+    const p=await api('/api/serving/presets'); presets=p.presets;
+    $('kind').innerHTML=presets.map(x=>`<option value="${x.kind}" data-id="${x.id}">${x.name}</option>`).join('');
+    onKind();
+    list();
+  }
+  function curPreset(){const o=$('kind').selectedOptions[0]; return presets.find(p=>p.id===o.dataset.id);}
+  function onKind(){const k=$('kind').value; $('cmdRow').style.display=k==='command'?'block':'none'; const pr=curPreset(); if(pr&&pr.command)$('command').value=pr.command;}
+  $('kind').addEventListener('change',onKind);
+  $('launch').addEventListener('click',async()=>{
+    $('msg').textContent='launching…';$('msg').className='msg';
+    try{const r=await api('/api/serving/launch',{method:'POST',body:JSON.stringify({kind:$('kind').value,name:$('name').value,model:$('model').value,adapter:$('adapter').value||null,command:$('command').value||null})});
+      $('msg').textContent='Launched '+r.name+' at '+r.base_url+(r.endpoint_id?' (registered as endpoint)':'')+'. Check logs if it doesn’t connect.';$('msg').className='msg ok';list();
+    }catch(e){$('msg').textContent=e.message;$('msg').className='msg err';}
+  });
+  $('refresh').addEventListener('click',list);
+  async function list(){
+    try{const d=await api('/api/serving/servers');
+      $('list').innerHTML=(d.servers||[]).length?d.servers.map(s=>`<div class="srv"><span class="status ${s.status||'running'}">${s.status||'running'}</span><span class="grow"><b>${s.name}</b> <span class="muted">${s.base_url}${s.adapter?' · adapter':''}</span></span><a href="#" data-log="${s.id}">log</a><a href="#" data-stop="${s.id}">stop</a></div>`).join(''):'No servers running.';
+      (d.servers||[]).forEach(s=>{
+        const st=document.querySelector(`[data-stop="${s.id}"]`); if(st)st.addEventListener('click',async(e)=>{e.preventDefault();await api('/api/serving/'+s.id+'/stop',{method:'POST'});list();});
+        const lg=document.querySelector(`[data-log="${s.id}"]`); if(lg)lg.addEventListener('click',async(e)=>{e.preventDefault();const l=await api('/api/serving/'+s.id+'/logs');alert(l.log||'(no log yet)');});
+      });
+    }catch(e){$('list').textContent=e.message;}
+  }
+  load();
+})();
+</script>
+</body>
+</html>
